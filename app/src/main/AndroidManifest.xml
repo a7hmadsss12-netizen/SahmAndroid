@@ -3,7 +3,11 @@
     <application android:label="سهم" android:theme="@style/AppTheme" android:icon="@drawable/icon" android:supportsRtl="true" android:allowBackup="false" android:extractNativeLibs="true">
         <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize" android:launchMode="singleTop">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-            <intent-filter><action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/plain"/></intent-filter>
+        </activity>
+        <activity android:name=".ShareActivity" android:label="تحميل عبر سهم" android:icon="@drawable/icon" android:exported="true" android:noHistory="true" android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter android:label="تحميل عبر سهم" android:icon="@drawable/icon">
+                <action android:name="android.intent.action.SEND"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="text/*"/>
+            </intent-filter>
         </activity>
     </application>
 </manifest>

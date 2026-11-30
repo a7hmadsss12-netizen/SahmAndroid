@@ -1,6 +1,7 @@
 package com.sahm.download;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.*;
 import android.database.Cursor;
 import android.graphics.Color;
@@ -17,11 +18,13 @@ import com.yausername.ffmpeg.FFmpeg;
 import kotlin.Unit;
 import java.io.*;
 import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 
 public class MainActivity extends Activity {
+    static final String SHARED_LINK="com.sahm.download.SHARED_LINK";
     private final int bg=0xff0d1015, card=0xff181d25, accent=0xffb8ff18, muted=0xffa7aab5;
     private EditText link; private Spinner quality; private TextView status; private ProgressBar progress;
     private MascotView mascot; private TextView mascotMessage;
@@ -29,6 +32,9 @@ public class MainActivity extends Activity {
     private TextView previewTitle, previewMeta; private ImageView thumbnail; private ScrollView scroll;
     private final Button[] tabs=new Button[3]; private int mediaFilter=0;
     private final ArrayList<VideoPreview.Choice> choices=new ArrayList<>();
+    private final ArrayDeque<String> sharedQueue=new ArrayDeque<>();
+    private boolean sharingDialog=false;
+    private static final String[] SHARE_QUALITIES={"فيديو MP4 — 720p","فيديو MP4 — 1080p","فيديو MP4 — 360p","صوت MP3"};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final Handler timer=new Handler(Looper.getMainLooper());
     private boolean ready=false, busy=false;
@@ -48,7 +54,7 @@ public class MainActivity extends Activity {
         home=new LinearLayout(this);home.setOrientation(1);add(root,home,0);
         LinearLayout hero=new LinearLayout(this);hero.setOrientation(LinearLayout.HORIZONTAL);hero.setGravity(Gravity.CENTER_VERTICAL);hero.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);add(home,hero,0);
         LinearLayout words=new LinearLayout(this);words.setOrientation(1);words.setPadding(dp(12),dp(8),0,dp(8));hero.addView(words,new LinearLayout.LayoutParams(0,-2,1));
-        TextView eyebrow=label("▪  SAHM / V4",12,0xff8092eb);eyebrow.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);add(words,eyebrow,0);
+        TextView eyebrow=label("▪  SAHM / V5",12,0xff8092eb);eyebrow.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);add(words,eyebrow,0);
         TextView title=label("سهم ↓",38,accent);title.setTypeface(null,Typeface.BOLD);add(words,title,4);
         add(words,label("حمّلها بطريقتك",20,0xfff5f5f4),4);
         mascotMessage=label("جاهز لمساعدتك",13,muted);add(words,mascotMessage,5);
@@ -77,18 +83,27 @@ public class MainActivity extends Activity {
         list=new LinearLayout(this);list.setOrientation(1);add(downloadsPane,list,12);refresh();
         settingsPane=new LinearLayout(this);settingsPane.setOrientation(1);add(root,settingsPane,0);TextView settingsTitle=label("▪  الإعدادات",28,accent);settingsTitle.setTypeface(null,Typeface.BOLD);add(settingsPane,settingsTitle,8);
         SharedPreferences prefs=getSharedPreferences("sahm",MODE_PRIVATE);Switch animation=new Switch(this);animation.setText("حركة الشخصية");animation.setTextColor(Color.WHITE);animation.setChecked(prefs.getBoolean("motion",true));mascot.setMotion(animation.isChecked());add(settingsPane,animation,20);animation.setOnCheckedChangeListener((b,checked)->{prefs.edit().putBoolean("motion",checked).apply();mascot.setMotion(checked);});
-        add(settingsPane,label("مكان الحفظ: Downloads / Sahm",15,muted),20);add(settingsPane,label("الإصدار 4.0 • Android ARM64",14,0xff8092eb),12);add(settingsPane,label("نزّل المحتوى المصرّح لك بحفظه فقط.",14,muted),12);
+        Switch direct=new Switch(this);direct.setText("تحميل مباشر عند المشاركة");direct.setTextColor(Color.WHITE);direct.setChecked(prefs.getBoolean("direct_share",false));add(settingsPane,direct,20);
+        add(settingsPane,label("عند اختيار تحميل عبر سهم من يوتيوب أو فيسبوك، يبدأ التحميل بالجودة الافتراضية.",13,muted),4);
+        direct.setOnCheckedChangeListener((b,checked)->{if(!checked){prefs.edit().putBoolean("direct_share",false).apply();return;}new AlertDialog.Builder(this).setTitle("تفعيل التحميل المباشر").setMessage("عند اختيار تحميل عبر سهم، سيبدأ تنزيل الرابط مباشرة بالجودة الافتراضية. استخدمه فقط للمحتوى الذي يحق لك تنزيله.").setPositiveButton("تفعيل",(d,w)->prefs.edit().putBoolean("direct_share",true).apply()).setNegativeButton("إلغاء",(d,w)->direct.setChecked(false)).setOnCancelListener(d->direct.setChecked(false)).show();});
+        add(settingsPane,label("الجودة الافتراضية للمشاركة",15,Color.WHITE),18);Spinner defaultShare=new Spinner(this);ArrayAdapter<String> sa=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,SHARE_QUALITIES);sa.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);defaultShare.setAdapter(sa);defaultShare.setSelection(Math.max(0,Math.min(3,prefs.getInt("share_quality",0))));add(settingsPane,defaultShare,6);defaultShare.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int pos,long id){prefs.edit().putInt("share_quality",pos).apply();}public void onNothingSelected(AdapterView<?> p){}});
+        add(settingsPane,label("مكان الحفظ: Downloads / Sahm",15,muted),20);add(settingsPane,label("الإصدار 5.0 • Android ARM64",14,0xff8092eb),12);add(settingsPane,label("نزّل المحتوى المصرّح لك بحفظه فقط.",14,muted),12);
         LinearLayout nav=new LinearLayout(this);nav.setOrientation(0);nav.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);nav.setPadding(dp(8),dp(6),dp(8),dp(6));nav.setBackgroundColor(0xff181d25);shell.addView(nav,new LinearLayout.LayoutParams(-1,-2));String[] names={"↓  تحميل","▦  ملفاتي","⚙  إعدادات"};for(int i=0;i<3;i++){final int t=i;tabs[i]=button(names[i],card,muted);tabs[i].setTextSize(13);tabs[i].setMinHeight(dp(48));nav.addView(tabs[i],new LinearLayout.LayoutParams(0,-2,1));tabs[i].setOnClickListener(v->selectTab(t));}selectTab(0);
-        String sent=getIntent().getStringExtra(Intent.EXTRA_TEXT);if(sent!=null)link.setText(extractLink(sent));
-        worker.execute(()->{try{YoutubeDL.getInstance().init(getApplicationContext());FFmpeg.getInstance().init(getApplicationContext());runOnUiThread(()->{ready=true;download.setEnabled(true);previewButton.setEnabled(true);status.setText("جاهز للتحميل");});}catch(Exception e){runOnUiThread(()->status.setText("تعذر تهيئة محرك التحميل"));}});
+        handleShared(getIntent());
+        worker.execute(()->{try{YoutubeDL.getInstance().init(getApplicationContext());FFmpeg.getInstance().init(getApplicationContext());runOnUiThread(()->{ready=true;download.setEnabled(true);previewButton.setEnabled(true);status.setText("جاهز للتحميل");drainShared();});}catch(Exception e){runOnUiThread(()->status.setText("تعذر تهيئة محرك التحميل"));}});
     }
     private void selectTab(int position){home.setVisibility(position==0?View.VISIBLE:View.GONE);downloadsPane.setVisibility(position==1?View.VISIBLE:View.GONE);settingsPane.setVisibility(position==2?View.VISIBLE:View.GONE);for(int i=0;i<tabs.length;i++){tabs[i].setBackground(rounded(i==position?accent:card));tabs[i].setTextColor(i==position?bg:muted);}if(position==1)refresh();scroll.smoothScrollTo(0,0);}
-    private String extractLink(String text){java.util.regex.Matcher m=java.util.regex.Pattern.compile("https://[^\\s<>]+",java.util.regex.Pattern.CASE_INSENSITIVE).matcher(text);while(m.find()){String candidate=m.group().replaceAll("[),.;]+$","");if(valid(candidate))return candidate;}return text.trim();}
-    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);String sent=intent.getStringExtra(Intent.EXTRA_TEXT);if(sent!=null&&!busy&&link!=null){link.setText(extractLink(sent));selectTab(0);}}
+    private String extractLink(String text){String extracted=SharedLinks.extract(text);return extracted.isEmpty()?text.trim():extracted;}
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);handleShared(intent);}
+    private void handleShared(Intent intent){String raw=intent.getStringExtra(SHARED_LINK);if(raw==null)return;intent.removeExtra(SHARED_LINK);String url=SharedLinks.extract(raw);if(url.isEmpty())return;if(sharedQueue.size()>=5){Toast.makeText(this,"قائمة الانتظار ممتلئة",Toast.LENGTH_SHORT).show();return;}sharedQueue.addLast(url);if(busy||sharingDialog)Toast.makeText(this,"أضيف الرابط إلى قائمة الانتظار",Toast.LENGTH_SHORT).show();drainShared();}
+    private void drainShared(){if(!ready||busy||sharingDialog||sharedQueue.isEmpty())return;String url=sharedQueue.removeFirst();selectTab(0);link.setText(url);resetChoices();SharedPreferences p=getSharedPreferences("sahm",MODE_PRIVATE);int preferred=Math.max(0,Math.min(3,p.getInt("share_quality",0)));quality.setSelection(preferred);
+        if(p.getBoolean("direct_share",false)){permission.setChecked(true);start();return;}
+        sharingDialog=true;final int[] selected={preferred};AlertDialog dialog=new AlertDialog.Builder(this).setTitle("تحميل عبر سهم\nللمحتوى المسموح بتنزيله").setSingleChoiceItems(SHARE_QUALITIES,preferred,(d,w)->selected[0]=w).setPositiveButton("تحميل الآن",(d,w)->{quality.setSelection(selected[0]);permission.setChecked(true);start();}).setNeutralButton("معاينة",(d,w)->preview()).setNegativeButton("إلغاء",null).create();dialog.setOnDismissListener(d->{sharingDialog=false;drainShared();});dialog.show();
+    }
     private void setChoices(ArrayList<VideoPreview.Choice> values){choices.clear();choices.addAll(values);ArrayList<String> labels=new ArrayList<>();for(VideoPreview.Choice choice:choices)labels.add(choice.display());ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);quality.setAdapter(a);int preferred=0;for(int i=0;i<choices.size();i++)if(choices.get(i).height==720){preferred=i;break;}quality.setSelection(preferred);}
     private void resetChoices(){ArrayList<VideoPreview.Choice> defaults=new ArrayList<>();defaults.add(new VideoPreview.Choice(720,false,0));defaults.add(new VideoPreview.Choice(1080,false,0));defaults.add(new VideoPreview.Choice(360,false,0));defaults.add(new VideoPreview.Choice(0,true,0));setChoices(defaults);}
     private String beginWork(String message){busy=true;cancelled=false;timedOut=false;hasProgress=false;activeProcess=UUID.randomUUID().toString();download.setEnabled(false);previewButton.setEnabled(false);link.setEnabled(false);quality.setEnabled(false);cancel.setEnabled(true);cancel.setVisibility(View.VISIBLE);progress.setProgress(0);progress.setIndeterminate(true);status.setText(message);timer.postDelayed(checkTimeout,90000);mascot.setProgress(-1);return activeProcess;}
-    private void endWork(){timer.removeCallbacks(checkTimeout);progress.setIndeterminate(false);busy=false;activeProcess=null;cancel.setVisibility(View.GONE);download.setEnabled(ready);previewButton.setEnabled(ready);link.setEnabled(true);quality.setEnabled(true);mascot.setProgress(progress.getProgress()==100?100:0);}
+    private void endWork(){timer.removeCallbacks(checkTimeout);progress.setIndeterminate(false);busy=false;activeProcess=null;cancel.setVisibility(View.GONE);download.setEnabled(ready);previewButton.setEnabled(ready);link.setEnabled(true);quality.setEnabled(true);mascot.setProgress(progress.getProgress()==100?100:0);drainShared();}
     private void preview(){if(!ready||busy)return;String url=extractLink(link.getText().toString());if(!valid(url)){link.setError("أدخل رابط يوتيوب أو فيسبوك صحيحاً");return;}final String process=beginWork("جارٍ قراءة معلومات الفيديو…");worker.execute(()->{try{YoutubeDLRequest req=new YoutubeDLRequest(url);req.addOption("--no-playlist");req.addOption("--dump-single-json");req.addOption("--skip-download");req.addOption("--no-warnings");req.addOption("--socket-timeout","15");req.addOption("--retries","1");if(cancelled||timedOut)throw new IOException("Cancelled");String json=YoutubeDL.getInstance().execute(req,process,(p,eta,line)->Unit.INSTANCE).getOut();VideoPreview info=VideoPreview.parse(json);if(cancelled||timedOut)throw new IOException("Cancelled");runOnUiThread(()->{previewTitle.setText(info.title);previewMeta.setText(info.author+(info.duration.isEmpty()?"":"  •  "+info.duration));thumbnail.setImageBitmap(info.thumbnail);thumbnail.setVisibility(info.thumbnail!=null?View.VISIBLE:View.GONE);previewCard.setVisibility(View.VISIBLE);setChoices(info.choices);status.setText("المعاينة جاهزة — اختر الجودة");});}catch(Exception e){runOnUiThread(()->status.setText(errorText(e,"")));}finally{runOnUiThread(this::endWork);}});}
     private void animateState(String message){int state=MascotView.IDLE;String phrase="جاهز لمساعدتك";
         if(message.contains("تم الحفظ")){state=MascotView.SUCCESS;phrase="تمّ التحميل!";}
@@ -97,7 +112,7 @@ public class MainActivity extends Activity {
         else if(message.contains("الاتصال")||message.contains("قراءة معلومات")){state=MascotView.CHECKING;phrase="عم إفحص الرابط";}
         mascot.show(state);mascotMessage.setText(phrase);
     }
-    private boolean valid(String raw){try{Uri u=Uri.parse(raw);String h=u.getHost();if(!"https".equalsIgnoreCase(u.getScheme())||h==null||u.getUserInfo()!=null)return false;h=h.toLowerCase(java.util.Locale.ROOT);return h.equals("youtu.be")||h.equals("youtube.com")||h.endsWith(".youtube.com")||h.equals("facebook.com")||h.endsWith(".facebook.com")||h.equals("fb.watch");}catch(Exception e){return false;}}
+    private boolean valid(String raw){return SharedLinks.valid(raw);}
     private void stopProcess(){String id=activeProcess;cancel.setEnabled(false);status.setText(timedOut?"انتهت مهلة فحص الرابط، جارٍ الإيقاف…":"جارٍ الإلغاء…");if(id!=null)new Thread(()->{try{YoutubeDL.getInstance().destroyProcessById(id);}catch(Exception ignored){}}).start();}
     private String errorText(Exception e,String lastError){String raw=(e.getMessage()==null?"":e.getMessage())+" "+lastError;String low=raw.toLowerCase(java.util.Locale.ROOT);
         if(timedOut)return "انتهت مهلة الاتصال. تحقق من الإنترنت وجرب رابطاً آخر.";
