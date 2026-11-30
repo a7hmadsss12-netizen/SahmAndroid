@@ -14,10 +14,11 @@ final class VideoPreview {
     final ArrayList<Choice> choices;
     static final class Choice {
         final int height; final boolean audio; final long bytes; final String label;
-        Choice(int h,boolean a,long b){height=h;audio=a;bytes=b;label=h<0?"صورة المنشور المتاحة":a?"صوت MP3" : "فيديو MP4 — "+h+"p";}
+        Choice(int h,boolean a,long b){height=h;audio=a;bytes=b;label=h==-2?"تلقائي — صورة أو فيديو":h==-1?"صورة المنشور المتاحة":a?"صوت MP3" : "فيديو MP4 — "+h+"p";}
         String display(){return label+(bytes>0?String.format(Locale.US,"  ·  ~%.1f MB",bytes/1048576.0):"");}
     }
     VideoPreview(String t,String a,String d,Bitmap b,ArrayList<Choice> ch){title=t;author=a;duration=d;thumbnail=b;choices=ch;}
+    static VideoPreview fromPhoto(InstagramPhoto.Info info){ArrayList<Choice> ch=new ArrayList<>();ch.add(new Choice(-1,false,0));return new VideoPreview(info.title,"Instagram • صورة","",thumbnail(info.image),ch);}
     private static long bytes(JSONObject f){return Math.max(0,f.optLong("filesize",f.optLong("filesize_approx",0)));}
     private static boolean present(JSONObject f,String key){String v=f.optString(key,"");return !v.isEmpty()&&!"none".equals(v)&&!"null".equals(v);}
     static VideoPreview parse(String raw) throws Exception {
