@@ -14,7 +14,7 @@ public final class ShareActivity extends Activity {
             if(text!=null)link=SharedLinks.extract(text.toString());
             if(link.isEmpty()){ClipData clip=incoming.getClipData();if(clip!=null)for(int i=0;i<clip.getItemCount();i++){CharSequence value=clip.getItemAt(i).getText();if(value!=null){link=SharedLinks.extract(value.toString());if(!link.isEmpty())break;}}}
         }
-        if(link.isEmpty()){Toast.makeText(this,"شارك رابط فيديو من يوتيوب أو فيسبوك",Toast.LENGTH_LONG).show();finish();return;}
+        if(link.isEmpty()){Toast.makeText(this,"شارك رابطاً من يوتيوب أو فيسبوك أو إنستغرام",Toast.LENGTH_LONG).show();finish();return;}
         Intent open=new Intent(this,MainActivity.class).putExtra(MainActivity.SHARED_LINK,link);open.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);startActivity(open);finish();
     }
 }

@@ -14,7 +14,7 @@ final class VideoPreview {
     final ArrayList<Choice> choices;
     static final class Choice {
         final int height; final boolean audio; final long bytes; final String label;
-        Choice(int h,boolean a,long b){height=h;audio=a;bytes=b;label=a?"صوت MP3" : "فيديو MP4 — "+h+"p";}
+        Choice(int h,boolean a,long b){height=h;audio=a;bytes=b;label=h<0?"صورة المنشور المتاحة":a?"صوت MP3" : "فيديو MP4 — "+h+"p";}
         String display(){return label+(bytes>0?String.format(Locale.US,"  ·  ~%.1f MB",bytes/1048576.0):"");}
     }
     VideoPreview(String t,String a,String d,Bitmap b,ArrayList<Choice> ch){title=t;author=a;duration=d;thumbnail=b;choices=ch;}
