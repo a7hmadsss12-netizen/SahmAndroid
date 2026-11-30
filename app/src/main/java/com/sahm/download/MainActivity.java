@@ -21,8 +21,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 
 public class MainActivity extends Activity {
-    private final int bg=0xff101c26, card=0xff20313e, accent=0xff6ee7b7, muted=0xffa7bac8;
+    private final int bg=0xff0d1015, card=0xff181d25, accent=0xffb8ff18, muted=0xffa7aab5;
     private EditText link; private Spinner quality; private TextView status; private ProgressBar progress;
+    private MascotView mascot; private TextView mascotMessage;
     private Button download, cancel; private LinearLayout list; private CheckBox permission;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final Handler timer=new Handler(Looper.getMainLooper());
@@ -31,31 +32,44 @@ public class MainActivity extends Activity {
     private volatile String activeProcess;
     private final Runnable checkTimeout=()->{if(busy&&!hasProgress){timedOut=true;stopProcess();}};
     private int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
-    private GradientDrawable rounded(int c){GradientDrawable g=new GradientDrawable();g.setColor(c);g.setCornerRadius(dp(16));return g;}
+    private GradientDrawable rounded(int c){GradientDrawable g=new GradientDrawable();g.setColor(c);g.setCornerRadius(dp(14));if(c==card)g.setStroke(dp(1),0xff303642);return g;}
     private TextView label(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);return t;}
     private void add(LinearLayout p, View v,int top){LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(-1,-2);l.topMargin=dp(top);p.addView(v,l);}
     private Button button(String s,int color,int text){Button b=new Button(this);b.setAllCaps(false);b.setText(s);b.setTextColor(text);b.setTextSize(17);b.setBackground(rounded(color));b.setMinHeight(dp(54));return b;}
     @Override public void onCreate(Bundle state){super.onCreate(state);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(bg);
         LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);root.setPadding(dp(22),dp(32),dp(22),dp(30));scroll.addView(root);setContentView(scroll);
-        TextView title=label("↓  سهم",36,accent);title.setTypeface(null,Typeface.BOLD);add(root,title,0);
-        add(root,label("حمّل فيديوهاتك بسهولة",18,Color.WHITE),4);
-        add(root,label("YouTube   •   Facebook",15,muted),10);
-        LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(18),dp(18),dp(18),dp(18));panel.setBackground(rounded(card));add(root,panel,26);
+        LinearLayout hero=new LinearLayout(this);hero.setOrientation(LinearLayout.HORIZONTAL);hero.setGravity(Gravity.CENTER_VERTICAL);hero.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);add(root,hero,0);
+        LinearLayout words=new LinearLayout(this);words.setOrientation(1);words.setPadding(dp(12),dp(8),0,dp(8));hero.addView(words,new LinearLayout.LayoutParams(0,-2,1));
+        TextView eyebrow=label("▪  SAHM / V3",12,0xff8092eb);eyebrow.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);add(words,eyebrow,0);
+        TextView title=label("سهم ↓",38,accent);title.setTypeface(null,Typeface.BOLD);add(words,title,4);
+        add(words,label("حمّلها بطريقتك",20,0xfff5f5f4),4);
+        mascotMessage=label("جاهز لمساعدتك",13,muted);add(words,mascotMessage,5);
+        mascot=new MascotView(this);hero.addView(mascot,new LinearLayout.LayoutParams(dp(130),dp(156)));
+        TextView platforms=label("YOUTUBE   ▪   FACEBOOK",12,0xff8092eb);platforms.setTypeface(Typeface.MONOSPACE,Typeface.BOLD);add(root,platforms,14);
+        LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(18),dp(18),dp(18),dp(18));panel.setBackground(rounded(card));add(root,panel,14);
         add(panel,label("رابط الفيديو",17,Color.WHITE),0);
         link=new EditText(this);link.setSingleLine(true);link.setTextSize(14);link.setHint("https://...");link.setTextDirection(View.TEXT_DIRECTION_LTR);link.setInputType(17);link.setTextColor(Color.WHITE);add(panel,link,6);
-        Button paste=button("لصق الرابط",0xff344c5c,Color.WHITE);add(panel,paste,10);paste.setOnClickListener(v->{ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(cm.hasPrimaryClip())link.setText(cm.getPrimaryClip().getItemAt(0).coerceToText(this));});
+        Button paste=button("لصق الرابط",0xff252d39,Color.WHITE);add(panel,paste,10);paste.setOnClickListener(v->{ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(cm.hasPrimaryClip())link.setText(cm.getPrimaryClip().getItemAt(0).coerceToText(this));});
         add(panel,label("الجودة والصيغة",17,Color.WHITE),18);
         quality=new Spinner(this);String[] options={"فيديو MP4 — 720p","فيديو MP4 — 1080p","فيديو MP4 — 360p","صوت MP3"};ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,options);quality.setAdapter(adapter);add(panel,quality,8);
         permission=new CheckBox(this);permission.setText("لدي إذن لتنزيل هذا المحتوى");permission.setTextColor(muted);add(panel,permission,12);
         download=button("تحميل الآن ↓",accent,bg);add(panel,download,12);download.setEnabled(false);download.setOnClickListener(v->start());
-        cancel=button("إلغاء التحميل",0xff344c5c,Color.WHITE);add(panel,cancel,8);cancel.setVisibility(View.GONE);cancel.setOnClickListener(v->{cancelled=true;stopProcess();});
+        cancel=button("إلغاء التحميل",0xff252d39,Color.WHITE);add(panel,cancel,8);cancel.setVisibility(View.GONE);cancel.setOnClickListener(v->{cancelled=true;stopProcess();});
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);add(panel,progress,16);
         status=label("جارٍ تهيئة التطبيق…",14,muted);add(panel,status,6);
-        TextView heading=label("تحميلاتي",23,Color.WHITE);heading.setTypeface(null,Typeface.BOLD);add(root,heading,28);
+        status.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){animateState(s.toString());}public void afterTextChanged(android.text.Editable e){}});
+        TextView heading=label("▪  تحميلاتي",23,0xfff5f5f4);heading.setTypeface(null,Typeface.BOLD);add(root,heading,22);
         list=new LinearLayout(this);list.setOrientation(1);add(root,list,12);refresh();
         String sent=getIntent().getStringExtra(Intent.EXTRA_TEXT);if(sent!=null)link.setText(sent.trim());
         worker.execute(()->{try{YoutubeDL.getInstance().init(getApplicationContext());FFmpeg.getInstance().init(getApplicationContext());runOnUiThread(()->{ready=true;download.setEnabled(true);status.setText("جاهز للتحميل");});}catch(Exception e){runOnUiThread(()->status.setText("تعذر تهيئة محرك التحميل"));}});
+    }
+    private void animateState(String message){int state=MascotView.IDLE;String phrase="جاهز لمساعدتك";
+        if(message.contains("تم الحفظ")){state=MascotView.SUCCESS;phrase="تمّ التحميل!";}
+        else if(message.contains("تعذر")||message.contains("انتهت")||message.contains("غير متاح")||message.contains("رفضت")||message.contains("يتطلب")){state=MascotView.ERROR;phrase="خلينا نجرب تاني";}
+        else if(message.contains("التحميل…")||message.contains("تجهيز الملف")){state=MascotView.WORKING;phrase="عم جهز ملفك";}
+        else if(message.contains("الاتصال")||message.contains("قراءة معلومات")){state=MascotView.CHECKING;phrase="عم إفحص الرابط";}
+        mascot.show(state);mascotMessage.setText(phrase);
     }
     private boolean valid(String raw){try{Uri u=Uri.parse(raw);String h=u.getHost();if(!"https".equalsIgnoreCase(u.getScheme())||h==null||u.getUserInfo()!=null)return false;h=h.toLowerCase(java.util.Locale.ROOT);return h.equals("youtu.be")||h.equals("youtube.com")||h.endsWith(".youtube.com")||h.equals("facebook.com")||h.endsWith(".facebook.com")||h.equals("fb.watch");}catch(Exception e){return false;}}
     private void stopProcess(){String id=activeProcess;cancel.setEnabled(false);status.setText(timedOut?"انتهت مهلة فحص الرابط، جارٍ الإيقاف…":"جارٍ الإلغاء…");if(id!=null)new Thread(()->{try{YoutubeDL.getInstance().destroyProcessById(id);}catch(Exception ignored){}}).start();}
