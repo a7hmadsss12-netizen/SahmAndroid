@@ -107,21 +107,29 @@ final class InstagramPhoto {
         try{
             String mime=c.getContentType();
             if(mime==null||!mime.split(";")[0].trim().equalsIgnoreCase("video/mp4"))throw new IOException("صيغة الفيديو غير متاحة");
-            long expected=c.getContentLengthLong(),total=0,limit=500_000_000;
-            if(expected>limit)throw new IOException("الفيديو كبير جداً");
+            long expected=c.getContentLengthLong(),limit=500_000_000;
             try(InputStream in=c.getInputStream();OutputStream out=new FileOutputStream(file)){
-                byte[] b=new byte[65536];int n;
-                while((n=in.read(b))!=-1){
-                    if(stopped.getAsBoolean())throw new IOException("Cancelled");
-                    total+=n;if(total>limit)throw new IOException("الفيديو كبير جداً");
-                    out.write(b,0,n);
-                    progress.accept(expected>0?(int)Math.min(99,total*100/expected):-1);
-                }
+                TransferIntegrity.copy(in,out,expected,limit,stopped,total->progress.accept(expected>0?(int)Math.min(99,total*100/expected):-1));
             }
-            if(total==0||(expected>=0&&total!=expected))throw new IOException("Incomplete video");
             complete=true;return file;
         }finally{c.disconnect();if(!complete)file.delete();}
     }
-    static File download(String post,File dir)throws Exception{return downloadImage(inspect(post),dir);}
-    static File downloadImage(Info info,File dir)throws Exception{if(info.image==null)throw new IOException("لا توجد صورة عامة متاحة من المنشور");HttpURLConnection c=connect(info.image,true);try{String type=c.getContentType();if(type==null||!type.startsWith("image/"))throw new IOException("المحتوى ليس صورة");String ext=type.contains("png")?"png":type.contains("webp")?"webp":type.contains("jpeg")||type.contains("jpg")?"jpg":null;if(ext==null)throw new IOException("صيغة الصورة غير مدعومة");File f=new File(dir,"Instagram-"+System.currentTimeMillis()+"."+ext);try(InputStream in=c.getInputStream();OutputStream out=new FileOutputStream(f)){byte[] b=new byte[16384];int n;long total=0;while((n=in.read(b))!=-1){total+=n;if(total>25_000_000)throw new IOException("الصورة كبيرة جداً");out.write(b,0,n);}}return f;}finally{c.disconnect();}}
+    static File downloadImage(Info info,File dir,java.util.function.BooleanSupplier stopped,java.util.function.IntConsumer progress)throws Exception{
+        if(info.image==null)throw new IOException("لا توجد صورة عامة متاحة من المنشور");
+        if(stopped.getAsBoolean())throw new IOException("Cancelled");
+        HttpURLConnection c=connect(info.image,true);
+        File file=null;boolean complete=false;
+        try{
+            String raw=c.getContentType();
+            String type=raw==null?"":raw.split(";")[0].trim().toLowerCase(Locale.ROOT);
+            String ext=type.equals("image/png")?"png":type.equals("image/webp")?"webp":type.equals("image/jpeg")||type.equals("image/jpg")?"jpg":null;
+            if(ext==null)throw new IOException("صيغة الصورة غير مدعومة");
+            file=new File(dir,"Instagram-"+System.currentTimeMillis()+"."+ext);
+            long expected=c.getContentLengthLong();
+            try(InputStream in=c.getInputStream();OutputStream out=new FileOutputStream(file)){
+                TransferIntegrity.copy(in,out,expected,25_000_000,stopped,total->progress.accept(expected>0?(int)Math.min(99,total*100/expected):-1));
+            }
+            complete=true;return file;
+        }finally{c.disconnect();if(!complete&&file!=null)file.delete();}
+    }
 }
