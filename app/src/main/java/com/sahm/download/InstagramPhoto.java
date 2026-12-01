@@ -54,8 +54,74 @@ final class InstagramPhoto {
         }
         throw new IOException("تعذر الوصول للمنشور بعد التحويل");
     }
-    static final class Info {final String image,title;final boolean photo;Info(String i,String t,boolean p){image=i;title=t;photo=p;}}
-    static Info inspect(String post)throws Exception{String image=null,title="منشور إنستغرام",kind="";boolean video=false;HttpURLConnection c=connect(post,false);try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>2_000_000)break;out.write(b,0,n);}String html=out.toString("UTF-8");Matcher tags=META.matcher(html);while(tags.find()){String property=null,content=null;Matcher attrs=ATTR.matcher(tags.group());while(attrs.find()){String k=attrs.group(1).toLowerCase(Locale.ROOT);if(k.equals("property")||k.equals("name"))property=attrs.group(3);if(k.equals("content"))content=attrs.group(3);}if(property==null||content==null)continue;String value=Html.fromHtml(content,Html.FROM_HTML_MODE_LEGACY).toString();if(("og:image".equalsIgnoreCase(property)||"og:image:secure_url".equalsIgnoreCase(property))&&image==null&&!value.trim().isEmpty())image=value.trim();else if("og:title".equalsIgnoreCase(property))title=value;else if("og:type".equalsIgnoreCase(property))kind=value.trim().toLowerCase(Locale.ROOT);else if(property.toLowerCase(Locale.ROOT).startsWith("og:video"))video=true;}}finally{c.disconnect();}return new Info(image,title,image!=null&&!video&&(kind.equals("instapp:photo")||kind.equals("photo")||kind.equals("image")));}
+    static final class Info {
+        final String image,title,videoUrl;
+        final boolean photo;
+        Info(String i,String t,boolean p,String v){image=i;title=t;photo=p;videoUrl=v;}
+    }
+    static Info inspect(String post)throws Exception{
+        String image=null,title="منشور إنستغرام",kind="",videoUrl=null,videoType="";
+        boolean video=false;
+        HttpURLConnection c=connect(post,false);
+        try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] b=new byte[8192];int n;
+            while((n=in.read(b))!=-1){if(out.size()+n>2_000_000)break;out.write(b,0,n);}
+            Matcher tags=META.matcher(out.toString("UTF-8"));
+            while(tags.find()){
+                String property=null,content=null;Matcher attrs=ATTR.matcher(tags.group());
+                while(attrs.find()){
+                    String k=attrs.group(1).toLowerCase(Locale.ROOT);
+                    if(k.equals("property")||k.equals("name"))property=attrs.group(3);
+                    if(k.equals("content"))content=attrs.group(3);
+                }
+                if(property==null||content==null)continue;
+                String value=Html.fromHtml(content,Html.FROM_HTML_MODE_LEGACY).toString().trim();
+                String key=property.toLowerCase(Locale.ROOT);
+                if((key.equals("og:image")||key.equals("og:image:secure_url"))&&image==null&&!value.isEmpty())image=value;
+                else if(key.equals("og:title"))title=value;
+                else if(key.equals("og:type"))kind=value.toLowerCase(Locale.ROOT);
+                else if(key.startsWith("og:video")){
+                    video=true;
+                    if(key.equals("og:video:type"))videoType=value.toLowerCase(Locale.ROOT);
+                    else if((key.equals("og:video")||key.equals("og:video:url")||key.equals("og:video:secure_url"))&&videoUrl==null&&!value.isEmpty())videoUrl=value;
+                }
+            }
+        }finally{c.disconnect();}
+        boolean photo=image!=null&&!video&&(kind.equals("instapp:photo")||kind.equals("photo")||kind.equals("image"));
+        return new Info(image,title,photo,"video/mp4".equals(videoType)&&publicMediaUrl(videoUrl)?videoUrl:null);
+    }
+    private static boolean publicMediaUrl(String address){
+        try{
+            URL u=new URL(address);String h=u.getHost().toLowerCase(Locale.ROOT);
+            return "https".equals(u.getProtocol())&&u.getUserInfo()==null&&(u.getPort()==-1||u.getPort()==443)
+                &&(h.endsWith(".cdninstagram.com")||h.endsWith(".fbcdn.net"));
+        }catch(Exception e){return false;}
+    }
+    /** Only a public MP4 explicitly offered by the post metadata; no authentication or private requests. */
+    static File downloadPublicVideo(Info info,File dir,java.util.function.BooleanSupplier stopped,java.util.function.IntConsumer progress)throws Exception{
+        if(info.videoUrl==null)throw new IOException("لا يوجد فيديو عام متاح");
+        if(stopped.getAsBoolean())throw new IOException("Cancelled");
+        HttpURLConnection c=connect(info.videoUrl,true);
+        File file=new File(dir,"Instagram-"+System.currentTimeMillis()+".mp4");
+        boolean complete=false;
+        try{
+            String mime=c.getContentType();
+            if(mime==null||!mime.split(";")[0].trim().equalsIgnoreCase("video/mp4"))throw new IOException("صيغة الفيديو غير متاحة");
+            long expected=c.getContentLengthLong(),total=0,limit=500_000_000;
+            if(expected>limit)throw new IOException("الفيديو كبير جداً");
+            try(InputStream in=c.getInputStream();OutputStream out=new FileOutputStream(file)){
+                byte[] b=new byte[65536];int n;
+                while((n=in.read(b))!=-1){
+                    if(stopped.getAsBoolean())throw new IOException("Cancelled");
+                    total+=n;if(total>limit)throw new IOException("الفيديو كبير جداً");
+                    out.write(b,0,n);
+                    progress.accept(expected>0?(int)Math.min(99,total*100/expected):-1);
+                }
+            }
+            if(total==0||(expected>=0&&total!=expected))throw new IOException("Incomplete video");
+            complete=true;return file;
+        }finally{c.disconnect();if(!complete)file.delete();}
+    }
     static File download(String post,File dir)throws Exception{return downloadImage(inspect(post),dir);}
     static File downloadImage(Info info,File dir)throws Exception{if(info.image==null)throw new IOException("لا توجد صورة عامة متاحة من المنشور");HttpURLConnection c=connect(info.image,true);try{String type=c.getContentType();if(type==null||!type.startsWith("image/"))throw new IOException("المحتوى ليس صورة");String ext=type.contains("png")?"png":type.contains("webp")?"webp":type.contains("jpeg")||type.contains("jpg")?"jpg":null;if(ext==null)throw new IOException("صيغة الصورة غير مدعومة");File f=new File(dir,"Instagram-"+System.currentTimeMillis()+"."+ext);try(InputStream in=c.getInputStream();OutputStream out=new FileOutputStream(f)){byte[] b=new byte[16384];int n;long total=0;while((n=in.read(b))!=-1){total+=n;if(total>25_000_000)throw new IOException("الصورة كبيرة جداً");out.write(b,0,n);}}return f;}finally{c.disconnect();}}
 }
