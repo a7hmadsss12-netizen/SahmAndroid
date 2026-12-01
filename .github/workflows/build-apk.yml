@@ -29,6 +29,10 @@ jobs:
         run: |
           javac -d /tmp/sahm-checks app/src/main/java/com/sahm/download/DownloadErrors.java checks/DownloadErrorsCheck.java
           java -cp /tmp/sahm-checks com.sahm.download.DownloadErrorsCheck
+      - name: Check Instagram transient failures and access denial (offline)
+        run: |
+          javac -d /tmp/sahm-instagram app/src/main/java/com/sahm/download/InstagramConnectionPolicy.java checks/InstagramConnectionCheck.java
+          java -cp /tmp/sahm-instagram com.sahm.download.InstagramConnectionCheck
       - name: Check format selection on synthetic media metadata (offline)
         run: |
           javac -d /tmp/sahm-formats app/src/main/java/com/sahm/download/FormatPolicy.java checks/FormatPolicyCheck.java
