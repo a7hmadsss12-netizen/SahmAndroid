@@ -19,6 +19,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+      - name: Prepare and verify official pinned download engine
+        run: |
+          mkdir -p app/src/main/res/raw
+          curl --fail --silent --show-error --location --max-time 90 --retry 2 https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/yt-dlp -o app/src/main/res/raw/sahm_engine
+          echo 'e8665ed64d6b9172773e812f891fb707a0cb1ee8d9ef4fc1acb00cabee4c5256  app/src/main/res/raw/sahm_engine' | sha256sum -c -
+          test "$(python3 app/src/main/res/raw/sahm_engine --version)" = '2026.11.23'
+      - name: Check error classification
+        run: |
+          javac -d /tmp/sahm-checks app/src/main/java/com/sahm/download/DownloadErrors.java checks/DownloadErrorsCheck.java
+          java -cp /tmp/sahm-checks com.sahm.download.DownloadErrorsCheck
       - name: Build APK
         run: gradle :app:assembleDebug --no-daemon -PsingleAbi=arm64-v8a
       - name: Upload APK
@@ -27,3 +37,4 @@ jobs:
           name: Sahm-Android-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
