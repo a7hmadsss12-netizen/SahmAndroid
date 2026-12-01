@@ -4,6 +4,7 @@ import android.text.Html;
 import java.io.*;
 import java.net.*;
 import java.util.Locale;
+import java.util.ArrayList;
 import java.util.regex.*;
 
 /** Saves only an image explicitly advertised by an accessible public post. */
@@ -61,7 +62,8 @@ final class InstagramPhoto {
         InstagramRoute.Kind route(int height,boolean audio){return InstagramRoute.select(height,audio,photo,image!=null,videoUrl!=null,videoAdvertised);}
     }
     static Info inspect(String post)throws Exception{
-        String image=null,title="منشور إنستغرام",kind="",videoUrl=null,videoType="";
+        String image=null,title="منشور إنستغرام",kind="",videoUrl=null,videoType="",secureImage=null;
+        ArrayList<String> publicImages=new ArrayList<>();
         boolean video=false;
         HttpURLConnection c=connect(post,false);
         try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
@@ -78,7 +80,8 @@ final class InstagramPhoto {
                 if(property==null||content==null)continue;
                 String value=Html.fromHtml(content,Html.FROM_HTML_MODE_LEGACY).toString().trim();
                 String key=property.toLowerCase(Locale.ROOT);
-                if((key.equals("og:image")||key.equals("og:image:secure_url"))&&image==null&&!value.isEmpty())image=value;
+                if(key.equals("og:image")&&publicMediaUrl(value))publicImages.add(value);
+                else if(key.equals("og:image:secure_url")&&secureImage==null&&publicMediaUrl(value))secureImage=value;
                 else if(key.equals("og:title"))title=value;
                 else if(key.equals("og:type"))kind=value.toLowerCase(Locale.ROOT);
                 else if(key.startsWith("og:video")){
@@ -88,9 +91,12 @@ final class InstagramPhoto {
                 }
             }
         }finally{c.disconnect();}
-        image=publicMediaUrl(image)?image:null;
+        if(publicImages.isEmpty()&&secureImage!=null)publicImages.add(secureImage);
+        int requested=PublicImageSelection.fromPost(post);
+        image=PublicImageSelection.select(publicImages,requested);
         boolean videoAdvertised=video||kind.equals("instapp:video")||kind.equals("video")||kind.startsWith("video.");
         boolean photo=image!=null&&!videoAdvertised&&(kind.equals("instapp:photo")||kind.equals("photo")||kind.equals("image"));
+        if(requested>1&&!photo)throw new IOException("الصورة المحددة غير متاحة من البيانات العامة للمنشور");
         return new Info(image,title,photo,"video/mp4".equals(videoType)&&publicMediaUrl(videoUrl)?videoUrl:null,videoAdvertised);
     }
     private static boolean publicMediaUrl(String address){
