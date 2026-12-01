@@ -56,8 +56,9 @@ final class InstagramPhoto {
     }
     static final class Info {
         final String image,title,videoUrl;
-        final boolean photo;
-        Info(String i,String t,boolean p,String v){image=i;title=t;photo=p;videoUrl=v;}
+        final boolean photo,videoAdvertised;
+        Info(String i,String t,boolean p,String v,boolean advertised){image=i;title=t;photo=p;videoUrl=v;videoAdvertised=advertised;}
+        InstagramRoute.Kind route(int height,boolean audio){return InstagramRoute.select(height,audio,photo,image!=null,videoUrl!=null,videoAdvertised);}
     }
     static Info inspect(String post)throws Exception{
         String image=null,title="منشور إنستغرام",kind="",videoUrl=null,videoType="";
@@ -87,8 +88,10 @@ final class InstagramPhoto {
                 }
             }
         }finally{c.disconnect();}
-        boolean photo=image!=null&&!video&&(kind.equals("instapp:photo")||kind.equals("photo")||kind.equals("image"));
-        return new Info(image,title,photo,"video/mp4".equals(videoType)&&publicMediaUrl(videoUrl)?videoUrl:null);
+        image=publicMediaUrl(image)?image:null;
+        boolean videoAdvertised=video||kind.equals("instapp:video")||kind.equals("video")||kind.startsWith("video.");
+        boolean photo=image!=null&&!videoAdvertised&&(kind.equals("instapp:photo")||kind.equals("photo")||kind.equals("image"));
+        return new Info(image,title,photo,"video/mp4".equals(videoType)&&publicMediaUrl(videoUrl)?videoUrl:null,videoAdvertised);
     }
     private static boolean publicMediaUrl(String address){
         try{
