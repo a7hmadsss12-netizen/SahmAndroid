@@ -29,6 +29,14 @@ jobs:
         run: |
           javac -d /tmp/sahm-checks app/src/main/java/com/sahm/download/DownloadErrors.java checks/DownloadErrorsCheck.java
           java -cp /tmp/sahm-checks com.sahm.download.DownloadErrorsCheck
+      - name: Check format selection on synthetic media metadata (offline)
+        run: |
+          javac -d /tmp/sahm-formats app/src/main/java/com/sahm/download/FormatPolicy.java checks/FormatPolicyCheck.java
+          selector="$(java -cp /tmp/sahm-formats com.sahm.download.FormatPolicyCheck selector)"
+          preferred="$(java -cp /tmp/sahm-formats com.sahm.download.FormatPolicyCheck)"
+          auto="$(java -cp /tmp/sahm-formats com.sahm.download.FormatPolicyCheck auto)"
+          test "$(python3 app/src/main/res/raw/sahm_engine --simulate --load-info-json checks/format-unknown-height.json -f "$selector" -S "$preferred" --print format_id)" = public-mp4
+          test "$(python3 app/src/main/res/raw/sahm_engine --simulate --load-info-json checks/format-silent.json -f "$selector" -S "$auto" --print format_id)" = silent-hd
       - name: Build APK
         run: gradle :app:assembleDebug --no-daemon -PsingleAbi=arm64-v8a
       - name: Upload APK

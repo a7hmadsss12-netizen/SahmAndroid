@@ -1,0 +1,10 @@
+{
+  "id": "test-unknown-height",
+  "title": "Synthetic public video format fixture",
+  "extractor": "generic",
+  "extractor_key": "Generic",
+  "webpage_url": "https://example.invalid/test",
+  "formats": [
+    {"format_id": "public-mp4", "url": "https://example.invalid/video.mp4", "ext": "mp4", "vcodec": "h264", "acodec": "aac", "protocol": "https"}
+  ]
+}

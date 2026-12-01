@@ -11,7 +11,7 @@ final class DownloadErrors {
         if(s.contains("500")||s.contains("502")||s.contains("503")||s.contains("504")||s.contains("service unavailable"))return "خادم المنصة يواجه خطأ مؤقتاً. حاول لاحقاً.";
         if(s.contains("certificate")||s.contains("ssl")||s.contains("tls"))return "تعذر التحقق من الاتصال الآمن بالمنصة. تحقق من الوقت والتاريخ والشبكة.";
         if(s.contains("timed out")||s.contains("timeout")||s.contains("network")||s.contains("name resolution")||s.contains("unable to download webpage")||s.contains("connection"))return "تعذر الاتصال بالمنصة. تحقق من الإنترنت ثم أعد المحاولة.";
-        if(s.contains("format")||s.contains("no video"))return "الصيغة المختارة غير متاحة. استخدم المعاينة واختر صيغة متوفرة.";
+        if(s.contains("format")||s.contains("no video"))return "الصيغة المختارة غير متاحة. جرّب الجودة التلقائية أو استخدم المعاينة لاختيار صيغة متوفرة.";
         if(s.contains("unavailable")||s.contains("not available")||s.contains("unsupported"))return "المحتوى غير متاح للتنزيل أو الرابط غير مدعوم.";
         String m=raw.replaceAll("https?://\\S+","[رابط]").replaceAll("\\s+"," ").trim();return "تعذر إتمام العملية."+(m.isEmpty()?"":"\n"+m.substring(0,Math.min(180,m.length())));}
 }
