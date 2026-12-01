@@ -14,11 +14,11 @@ final class VideoPreview {
     final ArrayList<Choice> choices;
     static final class Choice {
         final int height; final boolean audio; final long bytes; final String label;
-        Choice(int h,boolean a,long b){height=h;audio=a;bytes=b;label=h==FormatPolicy.AUTO_VIDEO?"فيديو — جودة تلقائية":h==-2?"تلقائي — صورة أو فيديو":h==-1?"صورة المنشور المتاحة":a?"صوت MP3" : "فيديو MP4 — "+h+"p (مفضّلة)";}
+        Choice(int h,boolean a,long b){height=h;audio=a;bytes=b;label=h==InstagramRoute.ALL_IMAGES?"كل الصور المتاحة":h==FormatPolicy.AUTO_VIDEO?"فيديو — جودة تلقائية":h==-2?"تلقائي — صورة أو فيديو":h==-1?"صورة المنشور المتاحة":a?"صوت MP3" : "فيديو MP4 — "+h+"p (مفضّلة)";}
         String display(){return label+(bytes>0?String.format(Locale.US,"  ·  ~%.1f MB",bytes/1048576.0):"");}
     }
     VideoPreview(String t,String a,String d,Bitmap b,ArrayList<Choice> ch){title=t;author=a;duration=d;thumbnail=b;choices=ch;}
-    static VideoPreview fromPhoto(InstagramPhoto.Info info){ArrayList<Choice> ch=new ArrayList<>();ch.add(new Choice(-1,false,0));return new VideoPreview(info.title,"Instagram • صورة","",thumbnail(info.image),ch);}
+    static VideoPreview fromPhoto(InstagramPhoto.Info info){ArrayList<Choice> ch=new ArrayList<>();ch.add(new Choice(-1,false,0));if(info.images.size()>1)ch.add(new Choice(InstagramRoute.ALL_IMAGES,false,0));return new VideoPreview(info.title,info.images.size()>1?"Instagram • "+info.images.size()+" صور متاحة":"Instagram • صورة","",thumbnail(info.image),ch);}
     static VideoPreview fromPublicVideo(InstagramPhoto.Info info){ArrayList<Choice> ch=new ArrayList<>();ch.add(new Choice(-2,false,0));return new VideoPreview(info.title,"Instagram • فيديو","",thumbnail(info.image),ch);}
     private static long bytes(JSONObject f){return Math.max(0,f.optLong("filesize",f.optLong("filesize_approx",0)));}
     private static boolean present(JSONObject f,String key){String v=f.optString(key,"");return !v.isEmpty()&&!"none".equals(v)&&!"null".equals(v);}
@@ -36,4 +36,3 @@ final class VideoPreview {
     }
     private static Bitmap thumbnail(String address){HttpURLConnection conn=null;try{URL u=new URL(address);String h=u.getHost().toLowerCase(Locale.ROOT);boolean allowed=h.equals("i.ytimg.com")||h.endsWith(".ytimg.com")||h.endsWith(".fbcdn.net")||h.endsWith(".cdninstagram.com")||h.endsWith(".fbsbx.com");if(!allowed||!"https".equals(u.getProtocol())||u.getUserInfo()!=null)return null;conn=(HttpURLConnection)u.openConnection();conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(5000);conn.setReadTimeout(5000);if(conn.getResponseCode()!=200)return null;if(conn.getContentLengthLong()>3000000)return null;try(InputStream in=conn.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>3000000)return null;out.write(b,0,n);}byte[] data=out.toByteArray();BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(data,0,data.length,bounds);if(bounds.outWidth<1||bounds.outHeight<1)return null;BitmapFactory.Options opts=new BitmapFactory.Options();opts.inSampleSize=1;while(bounds.outWidth/opts.inSampleSize>1024||bounds.outHeight/opts.inSampleSize>1024)opts.inSampleSize*=2;return BitmapFactory.decodeByteArray(data,0,data.length,opts);}}catch(Exception ignored){return null;}finally{if(conn!=null)conn.disconnect();}}
 }
-

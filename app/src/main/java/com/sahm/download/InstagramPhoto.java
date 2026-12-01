@@ -5,6 +5,7 @@ import java.io.*;
 import java.net.*;
 import java.util.Locale;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.regex.*;
 
 /** Saves only an image explicitly advertised by an accessible public post. */
@@ -58,8 +59,9 @@ final class InstagramPhoto {
     static final class Info {
         final String image,title,videoUrl;
         final boolean photo,videoAdvertised;
-        Info(String i,String t,boolean p,String v,boolean advertised){image=i;title=t;photo=p;videoUrl=v;videoAdvertised=advertised;}
-        InstagramRoute.Kind route(int height,boolean audio){return InstagramRoute.select(height,audio,photo,image!=null,videoUrl!=null,videoAdvertised);}
+        final List<String> images;
+        Info(String i,String t,boolean p,String v,boolean advertised,List<String> candidates){image=i;title=t;photo=p;videoUrl=v;videoAdvertised=advertised;images=PublicImageSelection.album(candidates);}
+        InstagramRoute.Kind route(int height,boolean audio){if(height==InstagramRoute.ALL_IMAGES)return InstagramRoute.albumRoute(audio,photo,images.size());return InstagramRoute.select(height,audio,photo,image!=null,videoUrl!=null,videoAdvertised);}
     }
     static Info inspect(String post)throws Exception{
         String image=null,title="منشور إنستغرام",kind="",videoUrl=null,videoType="",secureImage=null;
@@ -97,7 +99,7 @@ final class InstagramPhoto {
         boolean videoAdvertised=video||kind.equals("instapp:video")||kind.equals("video")||kind.startsWith("video.");
         boolean photo=image!=null&&!videoAdvertised&&(kind.equals("instapp:photo")||kind.equals("photo")||kind.equals("image"));
         if(requested>1&&!photo)throw new IOException("الصورة المحددة غير متاحة من البيانات العامة للمنشور");
-        return new Info(image,title,photo,"video/mp4".equals(videoType)&&publicMediaUrl(videoUrl)?videoUrl:null,videoAdvertised);
+        return new Info(image,title,photo,"video/mp4".equals(videoType)&&publicMediaUrl(videoUrl)?videoUrl:null,videoAdvertised,publicImages);
     }
     private static boolean publicMediaUrl(String address){
         try{
@@ -124,16 +126,29 @@ final class InstagramPhoto {
         }finally{c.disconnect();if(!complete)file.delete();}
     }
     static File downloadImage(Info info,File dir,java.util.function.BooleanSupplier stopped,java.util.function.IntConsumer progress)throws Exception{
-        if(info.image==null)throw new IOException("لا توجد صورة عامة متاحة من المنشور");
+        return downloadImageUrl(info.image,dir,"Instagram-"+System.currentTimeMillis(),stopped,progress);
+    }
+    static void downloadAlbum(Info info,File dir,java.util.function.BooleanSupplier stopped,java.util.function.IntConsumer progress)throws Exception{
+        if(info.route(InstagramRoute.ALL_IMAGES,false)!=InstagramRoute.Kind.ALBUM)throw new IOException("الصور المتعددة غير متاحة");
+        final String prefix="Instagram-"+System.currentTimeMillis();
+        final int count=info.images.size();
+        for(int i=0;i<count;i++){
+            final int index=i;
+            downloadImageUrl(info.images.get(i),dir,prefix+"-"+(i+1),stopped,n->progress.accept(Math.min(99,(index*100+Math.max(0,n))/count)));
+            progress.accept(Math.min(99,(i+1)*100/count));
+        }
+    }
+    private static File downloadImageUrl(String image,File dir,String name,java.util.function.BooleanSupplier stopped,java.util.function.IntConsumer progress)throws Exception{
+        if(!publicMediaUrl(image))throw new IOException("لا توجد صورة عامة متاحة من المنشور");
         if(stopped.getAsBoolean())throw new IOException("Cancelled");
-        HttpURLConnection c=connect(info.image,true);
+        HttpURLConnection c=connect(image,true);
         File file=null;boolean complete=false;
         try{
             String raw=c.getContentType();
             String type=raw==null?"":raw.split(";")[0].trim().toLowerCase(Locale.ROOT);
             String ext=type.equals("image/png")?"png":type.equals("image/webp")?"webp":type.equals("image/jpeg")||type.equals("image/jpg")?"jpg":null;
             if(ext==null)throw new IOException("صيغة الصورة غير مدعومة");
-            file=new File(dir,"Instagram-"+System.currentTimeMillis()+"."+ext);
+            file=new File(dir,name+"."+ext);
             long expected=c.getContentLengthLong();
             try(InputStream in=c.getInputStream();OutputStream out=new FileOutputStream(file)){
                 TransferIntegrity.copy(in,out,expected,25_000_000,stopped,total->progress.accept(expected>0?(int)Math.min(99,total*100/expected):-1));

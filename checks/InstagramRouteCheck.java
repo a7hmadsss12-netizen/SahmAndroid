@@ -17,5 +17,8 @@ public class InstagramRouteCheck {
         check(UNAVAILABLE,-1,false,false,false,true,true);
         check(UNAVAILABLE,720,false,true,true,false,false);
         check(UNAVAILABLE,0,true,true,true,false,false);
+        if(InstagramRoute.albumRoute(false,true,3)!=ALBUM)throw new AssertionError("album route");
+        if(InstagramRoute.albumRoute(false,true,1)!=UNAVAILABLE)throw new AssertionError("single image");
+        if(InstagramRoute.albumRoute(false,false,3)!=UNAVAILABLE)throw new AssertionError("not a photo post");
     }
 }

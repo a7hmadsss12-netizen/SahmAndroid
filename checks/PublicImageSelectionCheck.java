@@ -12,5 +12,9 @@ public class PublicImageSelectionCheck {
         check(PublicImageSelection.select(Arrays.asList("first","first","second"),2).equals("second"));
         check(PublicImageSelection.select(Arrays.asList("first"),2)==null);
         check(PublicImageSelection.select(Collections.emptyList(),1)==null);
+        check(PublicImageSelection.album(Arrays.asList("first","first","second")).size()==2);
+        ArrayList<String> many=new ArrayList<>();
+        for(int i=0;i<30;i++)many.add("image"+i);
+        check(PublicImageSelection.album(many).size()==20);
     }
 }
