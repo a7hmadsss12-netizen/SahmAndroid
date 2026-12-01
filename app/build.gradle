@@ -8,6 +8,7 @@ android {
         targetSdk 35
         versionCode 19
         versionName '7.9'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         ndk { if (project.hasProperty('singleAbi')) { abiFilters project.property('singleAbi').toString() } else { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' } }
     }
     packaging { jniLibs { useLegacyPackaging = true } }
@@ -16,4 +17,6 @@ android {
 dependencies {
     implementation 'io.github.junkfood02.youtubedl-android:library:0.18.1'
     implementation 'io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
 }
