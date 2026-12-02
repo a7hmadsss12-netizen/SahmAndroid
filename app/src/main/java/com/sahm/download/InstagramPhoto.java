@@ -7,13 +7,14 @@ import java.net.*;
 import java.util.Locale;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Iterator;
 import java.util.regex.*;
 
 /** Saves only an image explicitly advertised by an accessible public post. */
 final class InstagramPhoto {
     private static final Pattern META=Pattern.compile("<meta\\s+[^>]+>",Pattern.CASE_INSENSITIVE);
     private static final Pattern ATTR=Pattern.compile("([a-zA-Z:_-]+)\\s*=\\s*(['\"])(.*?)\\2",Pattern.DOTALL);
-    private static final Pattern JSON_LD=Pattern.compile("<script\\b[^>]*type\\s*=\\s*['\\"]application/ld\\+json['\\"][^>]*>(.*?)</script\\s*>",Pattern.CASE_INSENSITIVE|Pattern.DOTALL);
+    private static final Pattern JSON_LD=Pattern.compile("<script\\b(?=[^>]*type\\s*=\\s*(?:\"application/ld\\+json\"|'application/ld\\+json'))[^>]*>(.*?)</script\\s*>",Pattern.CASE_INSENSITIVE|Pattern.DOTALL);
     private static final class Structured {
         final ArrayList<String> images=new ArrayList<>();
         String videoUrl;
