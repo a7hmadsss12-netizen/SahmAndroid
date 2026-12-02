@@ -23,7 +23,7 @@ import static org.junit.Assert.*;
 /** One ordinary user-authorized live request. No account or alternate access route. */
 @RunWith(AndroidJUnit4.class)
 public class LiveInstagramSmoke {
-    private static final String POST="https://www.instagram.com/p/DgMoEtaD3cB/?img_index=2";
+    private static final String POST="https://www.instagram.com/p/DgMoEtaD3cB/";
 
     private static <T extends View> T find(View root,Class<T> type,java.util.function.Predicate<T> match){
         if(type.isInstance(root)&&match.test(type.cast(root)))return type.cast(root);
