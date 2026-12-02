@@ -117,10 +117,11 @@ final class InstagramPhoto {
         ArrayList<String> publicImages=new ArrayList<>();
         boolean video=false;
         HttpURLConnection c=connect(post,false);
+        String html;
         try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] b=new byte[8192];int n;
             while((n=in.read(b))!=-1){if(out.size()+n>2_000_000)break;out.write(b,0,n);}
-            String html=out.toString("UTF-8");
+            html=out.toString("UTF-8");
             Matcher tags=META.matcher(html);
             while(tags.find()){
                 String property=null,content=null;Matcher attrs=ATTR.matcher(tags.group());
@@ -148,7 +149,7 @@ final class InstagramPhoto {
         if(publicImages.isEmpty()&&secureImage!=null)publicImages.add(secureImage);
         int requested=PublicImageSelection.fromPost(post);
         image=PublicImageSelection.select(publicImages,requested);
-        if(videoUrl==null&&structured.videoUrl!=null)videoUrl=structured.videoUrl;
+        if(videoUrl==null&&structured.videoUrl!=null){videoUrl=structured.videoUrl;videoType="video/mp4";}
         boolean videoAdvertised=video||structured.video||kind.equals("instapp:video")||kind.equals("video")||kind.startsWith("video.");
         boolean declaredPhoto=kind.equals("instapp:photo")||kind.equals("photo")||kind.equals("image");
         boolean photo=image!=null&&!videoAdvertised&&(declaredPhoto||structured.photo);
