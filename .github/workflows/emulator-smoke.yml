@@ -7,6 +7,7 @@ on:
       - '.github/workflows/emulator-smoke.yml'
       - 'checks/android-smoke.sh'
       - 'app/src/androidTest/**'
+      - 'app/src/main/java/com/sahm/download/InstagramPhoto.java'
 permissions:
   contents: read
 jobs:
