@@ -9,6 +9,15 @@
       "title": "🔔 إشعار تجريبي",
       "notes": "هذا إشعار تجريبي للتأكد من وصول إشعارات Solar Battery. لا يوجد إصدار جديد للتثبيت، ولا يلزم القيام بأي إجراء.",
       "date": "2026-12-17"
+    },
+    {
+      "approved": true,
+      "versionCode": 60,
+      "version": "4.2.16",
+      "title": "تحديث جديد معتمد",
+      "notes": "استرجاع القراءات الناقصة تلقائياً عند عودة الإنترنت، وإضافتها إلى الإحصائيات بأوقاتها الأصلية عند توفرها على الخادم، مع منع التكرار والحفاظ على تحديث القراءات المباشرة كل 5 ثوانٍ.",
+      "date": "2026-12-20",
+      "download": "https://raw.githubusercontent.com/a7hmadsss12-netizen/SahmAndroid/solar-battery-updates/apks/SolarBattery-v4.2.16.apk"
     }
   ]
 }
