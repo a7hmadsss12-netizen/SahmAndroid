@@ -49,6 +49,10 @@ jobs:
         run: |
           javac -d /tmp/sahm-routes app/src/main/java/com/sahm/download/InstagramRoute.java checks/InstagramRouteCheck.java
           java -cp /tmp/sahm-routes com.sahm.download.InstagramRouteCheck
+      - name: Check safe Instagram image fallback (offline)
+        run: |
+          javac -d /tmp/sahm-ig-public app/src/main/java/com/sahm/download/InstagramPublicPolicy.java checks/InstagramPublicPolicyCheck.java
+          java -cp /tmp/sahm-ig-public com.sahm.download.InstagramPublicPolicyCheck
       - name: Check requested public image selection (offline)
         run: |
           javac -d /tmp/sahm-images app/src/main/java/com/sahm/download/PublicImageSelection.java checks/PublicImageSelectionCheck.java

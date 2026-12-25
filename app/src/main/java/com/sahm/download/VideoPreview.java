@@ -18,7 +18,7 @@ final class VideoPreview {
         String display(){return label+(bytes>0?String.format(Locale.US,"  ·  ~%.1f MB",bytes/1048576.0):"");}
     }
     VideoPreview(String t,String a,String d,Bitmap b,ArrayList<Choice> ch){title=t;author=a;duration=d;thumbnail=b;choices=ch;}
-    static VideoPreview fromPhoto(InstagramPhoto.Info info){ArrayList<Choice> ch=new ArrayList<>();ch.add(new Choice(-1,false,0));if(info.images.size()>1)ch.add(new Choice(InstagramRoute.ALL_IMAGES,false,0));return new VideoPreview(info.title,info.images.size()>1?"Instagram • "+info.images.size()+" صور متاحة":"Instagram • صورة","",thumbnail(info.image),ch);}
+    static VideoPreview fromPhoto(InstagramPhoto.Info info){ArrayList<Choice> ch=new ArrayList<>();ch.add(new Choice(-1,false,0));if(info.photo&&info.images.size()>1)ch.add(new Choice(InstagramRoute.ALL_IMAGES,false,0));return new VideoPreview(info.title,!info.photo?"Instagram • الصورة العامة المتاحة":info.images.size()>1?"Instagram • "+info.images.size()+" صور متاحة":"Instagram • صورة","",thumbnail(info.image),ch);}
     static VideoPreview fromPublicVideo(InstagramPhoto.Info info){ArrayList<Choice> ch=new ArrayList<>();ch.add(new Choice(-2,false,0));return new VideoPreview(info.title,"Instagram • فيديو","",thumbnail(info.image),ch);}
     private static long bytes(JSONObject f){return Math.max(0,f.optLong("filesize",f.optLong("filesize_approx",0)));}
     private static boolean present(JSONObject f,String key){String v=f.optString(key,"");return !v.isEmpty()&&!"none".equals(v)&&!"null".equals(v);}

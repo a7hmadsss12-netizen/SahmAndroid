@@ -118,7 +118,24 @@ public class MainActivity extends Activity {
     private void resetChoices(){ArrayList<VideoPreview.Choice> defaults=new ArrayList<>();defaults.add(new VideoPreview.Choice(720,false,0));defaults.add(new VideoPreview.Choice(1080,false,0));defaults.add(new VideoPreview.Choice(360,false,0));defaults.add(new VideoPreview.Choice(0,true,0));defaults.add(new VideoPreview.Choice(FormatPolicy.AUTO_VIDEO,false,0));setChoices(defaults);}
     private String beginWork(String message){busy=true;cancelled=false;timedOut=false;hasProgress=false;activeProcess=UUID.randomUUID().toString();download.setEnabled(false);previewButton.setEnabled(false);link.setEnabled(false);quality.setEnabled(false);cancel.setEnabled(true);cancel.setVisibility(View.VISIBLE);progress.setProgress(0);progress.setIndeterminate(true);status.setText(message);timer.postDelayed(checkTimeout,90000);mascot.setProgress(-1);return activeProcess;}
     private void endWork(){timer.removeCallbacks(checkTimeout);progress.setIndeterminate(false);busy=false;activeProcess=null;cancel.setVisibility(View.GONE);download.setEnabled(ready);previewButton.setEnabled(ready);link.setEnabled(true);quality.setEnabled(true);mascot.setProgress(progress.getProgress()==100?100:0);drainImports();drainShared();}
-    private VideoPreview readPreview(String url,String process)throws Exception{if(SharedLinks.instagram(url)){InstagramPhoto.Info publicInfo=InstagramPhoto.inspect(url);if(cancelled||timedOut)throw new IOException("Cancelled");InstagramRoute.Kind route=publicInfo.route(-2,false);if(route==InstagramRoute.Kind.IMAGE)return VideoPreview.fromPhoto(publicInfo);if(route==InstagramRoute.Kind.VIDEO)return VideoPreview.fromPublicVideo(publicInfo);if(route==InstagramRoute.Kind.UNAVAILABLE)throw new IOException("المحتوى العام المطلوب غير متاح");}YoutubeDLRequest req=new YoutubeDLRequest(url);req.addOption("--no-playlist");req.addOption("--dump-single-json");req.addOption("--skip-download");req.addOption("--no-warnings");req.addOption("--socket-timeout","25");req.addOption("--retries","1");if(cancelled||timedOut)throw new IOException("Cancelled");return VideoPreview.parse(YoutubeDL.getInstance().execute(req,process,(p,eta,line)->Unit.INSTANCE).getOut());}
+    private VideoPreview readPreview(String url,String process)throws Exception{
+        InstagramPhoto.Info publicInfo=null;
+        if(SharedLinks.instagram(url)){
+            publicInfo=InstagramPhoto.inspect(url);
+            if(cancelled||timedOut)throw new IOException("Cancelled");
+            InstagramRoute.Kind route=publicInfo.route(-2,false);
+            if(route==InstagramRoute.Kind.IMAGE)return VideoPreview.fromPhoto(publicInfo);
+            if(route==InstagramRoute.Kind.VIDEO)return VideoPreview.fromPublicVideo(publicInfo);
+            if(route==InstagramRoute.Kind.UNAVAILABLE)throw new IOException("المحتوى العام المطلوب غير متاح");
+        }
+        YoutubeDLRequest req=new YoutubeDLRequest(url);req.addOption("--no-playlist");req.addOption("--dump-single-json");req.addOption("--skip-download");req.addOption("--no-warnings");req.addOption("--socket-timeout","25");req.addOption("--retries","1");
+        if(cancelled||timedOut)throw new IOException("Cancelled");
+        try{return VideoPreview.parse(YoutubeDL.getInstance().execute(req,process,(p,eta,line)->Unit.INSTANCE).getOut());}
+        catch(Exception error){
+            if(publicInfo!=null&&!cancelled&&!timedOut&&publicInfo.canFallback(-2,false,error,""))return VideoPreview.fromPhoto(publicInfo);
+            throw error;
+        }
+    }
     private void preview(){if(!ready||busy)return;String url=extractLink(link.getText().toString());if(!valid(url)){link.setError("أدخل رابطاً صحيحاً من منصة مدعومة");return;}final String process=beginWork("جارٍ قراءة معلومات المنشور…");worker.execute(()->{try{VideoPreview info=readPreview(url,process);if(cancelled||timedOut)throw new IOException("Cancelled");runOnUiThread(()->{previewTitle.setText(info.title);previewMeta.setText(info.author+(info.duration.isEmpty()?"":"  •  "+info.duration));thumbnail.setImageBitmap(info.thumbnail);thumbnail.setVisibility(info.thumbnail!=null?View.VISIBLE:View.GONE);previewCard.setVisibility(View.VISIBLE);setChoices(info.choices);status.setText("المعاينة جاهزة — اختر الصيغة");});}catch(Exception e){runOnUiThread(()->status.setText(errorText(e,"")));}finally{runOnUiThread(this::endWork);}});}
     private void animateState(String message){int state=MascotView.IDLE;String phrase="جاهز لمساعدتك";
         if(message.contains("تم الحفظ")){state=MascotView.SUCCESS;phrase="تمّ التحميل!";}

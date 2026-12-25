@@ -7,13 +7,13 @@ import java.net.*;
 import java.util.Locale;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Iterator;
 import java.util.regex.*;
 
 /** Saves only an image explicitly advertised by an accessible public post. */
 final class InstagramPhoto {
     private static final Pattern META=Pattern.compile("<meta\\s+[^>]+>",Pattern.CASE_INSENSITIVE);
     private static final Pattern ATTR=Pattern.compile("([a-zA-Z:_-]+)\\s*=\\s*(['\"])(.*?)\\2",Pattern.DOTALL);
+    private static final Pattern LINK=Pattern.compile("<link\\s+[^>]+>",Pattern.CASE_INSENSITIVE);
     private static final Pattern JSON_LD=Pattern.compile("<script\\b(?=[^>]*type\\s*=\\s*(?:\"application/ld\\+json\"|'application/ld\\+json'))[^>]*>(.*?)</script\\s*>",Pattern.CASE_INSENSITIVE|Pattern.DOTALL);
     private static final class Structured {
         final ArrayList<String> images=new ArrayList<>();
@@ -24,6 +24,20 @@ final class InstagramPhoto {
         Object value=object.opt(key);
         return value instanceof String?(String)value:null;
     }
+    private static boolean isType(JSONObject object,String wanted){
+        Object type=object.opt("@type");
+        if(type instanceof String)return wanted.equalsIgnoreCase((String)type);
+        if(type instanceof JSONArray){
+            JSONArray types=(JSONArray)type;
+            for(int i=0;i<types.length();i++)if(wanted.equalsIgnoreCase(types.optString(i)))return true;
+        }
+        return false;
+    }
+    private static boolean mp4Url(String url,String mime){
+        if(!publicMediaUrl(url))return false;
+        if(mime!=null&&"video/mp4".equalsIgnoreCase(mime.trim()))return true;
+        try{return new URL(url).getPath().toLowerCase(Locale.ROOT).endsWith(".mp4");}catch(Exception ignored){return false;}
+    }
     private static void walkStructured(Object value,Structured result,int depth){
         if(depth>32||value==null)return;
         if(value instanceof JSONArray){
@@ -33,24 +47,22 @@ final class InstagramPhoto {
         }
         if(!(value instanceof JSONObject))return;
         JSONObject object=(JSONObject)value;
-        String type=scalar(object,"@type");
-        if(type!=null&&type.equalsIgnoreCase("ImageObject")){
-            result.photo=true;
+        if(isType(object,"ImageObject")){
             String url=scalar(object,"contentUrl");
-            if(url==null)url=scalar(object,"url");
-            if(url!=null&&publicMediaUrl(url))result.images.add(url);
-        }else if(type!=null&&type.equalsIgnoreCase("VideoObject")){
+            if(!publicMediaUrl(url))url=scalar(object,"url");
+            if(publicMediaUrl(url)){result.photo=true;result.images.add(url);}
+            return;
+        }
+        if(isType(object,"VideoObject")){
             result.video=true;
             String url=scalar(object,"contentUrl");
-            String format=scalar(object,"encodingFormat");
-            if(url!=null&&publicMediaUrl(url)&&(url.toLowerCase(Locale.ROOT).contains(".mp4")||(format!=null&&format.equalsIgnoreCase("video/mp4"))))
-                result.videoUrl=url;
+            if(result.videoUrl==null&&mp4Url(url,scalar(object,"encodingFormat")))result.videoUrl=url;
+            return; // thumbnail/author images are not downloadable photos.
         }
-        Iterator<String> keys=object.keys();
-        while(keys.hasNext()){
-            String key=keys.next();
+        // Traverse media-bearing fields, rather than mistaking an author's avatar
+        // or publisher logo for a carousel image.
+        for(String key:new String[]{"@graph","mainEntity","associatedMedia","media","itemListElement","item","image","video"})
             walkStructured(object.opt(key),result,depth+1);
-        }
     }
     private static Structured structuredData(String html){
         Structured result=new Structured();
@@ -107,54 +119,89 @@ final class InstagramPhoto {
     }
     static final class Info {
         final String image,title,videoUrl;
-        final boolean photo,videoAdvertised;
+        final boolean photo,videoAdvertised,advertisedImageFallback;
         final List<String> images;
-        Info(String i,String t,boolean p,String v,boolean advertised,List<String> candidates){image=i;title=t;photo=p;videoUrl=v;videoAdvertised=advertised;images=PublicImageSelection.album(candidates);}
+        Info(String i,String t,boolean p,String v,boolean advertised,List<String> candidates,boolean fallback){image=i;title=t;photo=p;videoUrl=v;videoAdvertised=advertised;images=PublicImageSelection.album(candidates);advertisedImageFallback=fallback;}
         InstagramRoute.Kind route(int height,boolean audio){if(height==InstagramRoute.ALL_IMAGES)return InstagramRoute.albumRoute(audio,photo,images.size());return InstagramRoute.select(height,audio,photo,image!=null,videoUrl!=null,videoAdvertised);}
+        boolean canFallback(int height,boolean audio,Throwable error,String detail){
+            return height==-2&&!audio&&advertisedImageFallback&&InstagramPublicPolicy.formatUnavailable(error,detail);
+        }
     }
     static Info inspect(String post)throws Exception{
-        String image=null,title="منشور إنستغرام",kind="",videoUrl=null,videoType="",secureImage=null;
-        ArrayList<String> publicImages=new ArrayList<>();
-        boolean video=false;
         HttpURLConnection c=connect(post,false);
-        String html;
+        String html,resolved=c.getURL().toString();
         try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
             byte[] b=new byte[8192];int n;
             while((n=in.read(b))!=-1){if(out.size()+n>2_000_000)break;out.write(b,0,n);}
             html=out.toString("UTF-8");
-            Matcher tags=META.matcher(html);
-            while(tags.find()){
-                String property=null,content=null;Matcher attrs=ATTR.matcher(tags.group());
+        }finally{c.disconnect();}
+        return parsePublicHtml(post,resolved,html);
+    }
+    static Info parsePublicHtml(String post,String resolved,String html)throws IOException{
+        String title="منشور إنستغرام",kind="",videoType="",secureImage=null,advertisedPost=null;
+        ArrayList<String> publicImages=new ArrayList<>(),videoUrls=new ArrayList<>();
+        boolean video=false;
+        Matcher tags=META.matcher(html);
+        while(tags.find()){
+            String property=null,content=null;Matcher attrs=ATTR.matcher(tags.group());
+            while(attrs.find()){
+                String k=attrs.group(1).toLowerCase(Locale.ROOT);
+                if(k.equals("property")||k.equals("name"))property=attrs.group(3);
+                if(k.equals("content"))content=attrs.group(3);
+            }
+            if(property==null||content==null)continue;
+            String value=Html.fromHtml(content,Html.FROM_HTML_MODE_LEGACY).toString().trim();
+            String key=property.toLowerCase(Locale.ROOT);
+            if(key.equals("og:image")&&publicMediaUrl(value))publicImages.add(value);
+            else if(key.equals("og:image:secure_url")&&secureImage==null&&publicMediaUrl(value))secureImage=value;
+            else if(key.equals("og:title"))title=value;
+            else if(key.equals("og:url"))advertisedPost=value;
+            else if(key.equals("og:type"))kind=value.toLowerCase(Locale.ROOT);
+            else if(key.equals("og:video:type")&&!value.isEmpty()){
+                videoType=value.toLowerCase(Locale.ROOT);
+                if(videoType.startsWith("video/"))video=true;
+            }else if((key.equals("og:video")||key.equals("og:video:url")||key.equals("og:video:secure_url"))&&!value.isEmpty()){
+                video=true;
+                if(publicMediaUrl(value))videoUrls.add(value);
+            }
+        }
+        if(advertisedPost==null){
+            Matcher links=LINK.matcher(html);
+            while(links.find()){
+                String rel=null,href=null;Matcher attrs=ATTR.matcher(links.group());
                 while(attrs.find()){
-                    String k=attrs.group(1).toLowerCase(Locale.ROOT);
-                    if(k.equals("property")||k.equals("name"))property=attrs.group(3);
-                    if(k.equals("content"))content=attrs.group(3);
+                    String key=attrs.group(1).toLowerCase(Locale.ROOT);
+                    if(key.equals("rel"))rel=attrs.group(3);
+                    if(key.equals("href"))href=attrs.group(3);
                 }
-                if(property==null||content==null)continue;
-                String value=Html.fromHtml(content,Html.FROM_HTML_MODE_LEGACY).toString().trim();
-                String key=property.toLowerCase(Locale.ROOT);
-                if(key.equals("og:image")&&publicMediaUrl(value))publicImages.add(value);
-                else if(key.equals("og:image:secure_url")&&secureImage==null&&publicMediaUrl(value))secureImage=value;
-                else if(key.equals("og:title"))title=value;
-                else if(key.equals("og:type"))kind=value.toLowerCase(Locale.ROOT);
-                else if(key.startsWith("og:video")){
-                    video=true;
-                    if(key.equals("og:video:type"))videoType=value.toLowerCase(Locale.ROOT);
-                    else if((key.equals("og:video")||key.equals("og:video:url")||key.equals("og:video:secure_url"))&&videoUrl==null&&!value.isEmpty())videoUrl=value;
+                if("canonical".equalsIgnoreCase(rel)&&href!=null){
+                    advertisedPost=Html.fromHtml(href,Html.FROM_HTML_MODE_LEGACY).toString().trim();
+                    break;
                 }
             }
-        }finally{c.disconnect();}
+        }
         Structured structured=structuredData(html);
-        for(String candidate:structured.images)if(publicMediaUrl(candidate))publicImages.add(candidate);
+        // Prefer an explicitly ordered album instead of appending OG thumbnails
+        // (which can duplicate a carousel item at a different resolution).
+        if(!structured.images.isEmpty()&&(publicImages.size()<=1||structured.images.size()>1)){
+            publicImages.clear();publicImages.addAll(structured.images);
+        }
         if(publicImages.isEmpty()&&secureImage!=null)publicImages.add(secureImage);
         int requested=PublicImageSelection.fromPost(post);
-        image=PublicImageSelection.select(publicImages,requested);
-        if(videoUrl==null&&structured.videoUrl!=null){videoUrl=structured.videoUrl;videoType="video/mp4";}
-        boolean videoAdvertised=video||structured.video||kind.equals("instapp:video")||kind.equals("video")||kind.startsWith("video.");
+        String image=PublicImageSelection.select(publicImages,requested);
+        String videoUrl=null;
+        for(String candidate:videoUrls)if(mp4Url(candidate,videoType)){videoUrl=candidate;break;}
+        if(videoUrl==null)videoUrl=structured.videoUrl;
+        boolean videoAdvertised=video||structured.video||kind.equals("instapp:video")||kind.equals("video")||kind.startsWith("video.")||isVideoPath(resolved);
         boolean declaredPhoto=kind.equals("instapp:photo")||kind.equals("photo")||kind.equals("image");
         boolean photo=image!=null&&!videoAdvertised&&(declaredPhoto||structured.photo);
         if(requested>1&&!photo)throw new IOException("الصورة المحددة غير متاحة من البيانات العامة للمنشور");
-        return new Info(image,title,photo,"video/mp4".equals(videoType)&&publicMediaUrl(videoUrl)?videoUrl:null,videoAdvertised,publicImages);
+        boolean fallback=InstagramPublicPolicy.allowAdvertisedImage(resolved,advertisedPost,videoAdvertised,image!=null,requested);
+        return new Info(image,title,photo,videoUrl,videoAdvertised,publicImages,fallback);
+    }
+    private static boolean isVideoPath(String address){
+        try{String path=new URL(address).getPath().toLowerCase(Locale.ROOT);return path.startsWith("/reel/")||path.startsWith("/tv/");}
+        catch(Exception e){return false;}
     }
     private static boolean publicMediaUrl(String address){
         try{

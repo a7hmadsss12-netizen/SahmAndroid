@@ -9,6 +9,7 @@ public class InstagramRouteCheck {
     public static void main(String[] args){
         check(IMAGE,-2,false,true,true,false,false);
         check(VIDEO,-2,false,false,true,true,true);
+        check(VIDEO,-3,false,false,true,true,true);
         check(FORMATS,1080,false,false,true,true,true);
         check(FORMATS,0,true,false,true,true,true);
         check(FORMATS,-2,false,false,true,false,true);
