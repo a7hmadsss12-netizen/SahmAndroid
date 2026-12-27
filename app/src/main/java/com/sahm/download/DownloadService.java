@@ -120,6 +120,7 @@ public final class DownloadService extends Service {
             }else if(route==InstagramRoute.Kind.IMAGE){
                 AtomicReference<Integer> shown=new AtomicReference<>(-2);
                 InstagramPhoto.downloadImage(info,dir,()->cancelled||timedOut||!running,n->directProgress(shown,n));
+                savedAdvertisedImage=!info.photo;
             }else if(route==InstagramRoute.Kind.ALBUM){
                 AtomicReference<Integer> shown=new AtomicReference<>(-2);
                 InstagramPhoto.downloadAlbum(info,dir,()->cancelled||timedOut||!running,n->directProgress(shown,n));

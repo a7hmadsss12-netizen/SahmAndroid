@@ -38,11 +38,12 @@ public class LiveInstagramSmoke {
     private static int savedFiles(Context context){
         int count=0;
         try(Cursor cursor=context.getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                new String[]{MediaStore.Downloads.SIZE,MediaStore.Downloads.RELATIVE_PATH,MediaStore.Downloads.IS_PENDING},
+                new String[]{MediaStore.Downloads.SIZE,MediaStore.Downloads.RELATIVE_PATH,MediaStore.Downloads.IS_PENDING,MediaStore.Downloads.MIME_TYPE},
                 null,null,null)){
             if(cursor!=null)while(cursor.moveToNext()){
                 String path=cursor.getString(1);
-                if(cursor.getLong(0)>0&&path!=null&&path.endsWith("/Sahm/")&&cursor.getInt(2)==0)count++;
+                String mime=cursor.getString(3);
+                if(cursor.getLong(0)>0&&path!=null&&path.endsWith("/Sahm/")&&cursor.getInt(2)==0&&mime!=null&&mime.startsWith("image/"))count++;
             }
         }
         return count;

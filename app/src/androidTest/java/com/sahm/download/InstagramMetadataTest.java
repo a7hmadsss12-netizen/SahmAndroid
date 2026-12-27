@@ -50,4 +50,31 @@ public class InstagramMetadataTest {
         InstagramPhoto.Info result=info("<link rel='canonical' href='"+POST+"'>"+meta("og:image",IMAGE));
         assertTrue(result.advertisedImageFallback);
     }
+    @Test public void profileQualifiedArticleImageCardDownloadsDirectlyInAutoMode()throws Exception{
+        // Shape of the public Instagram article metadata, with synthetic URLs.
+        String html="<link rel='canonical' href='"+POST+"'>"+
+            meta("og:url","https://www.instagram.com/public.author/p/Example_1/")+
+            meta("og:type","article")+meta("twitter:card","summary_large_image")+
+            meta("og:image",IMAGE+"?a=1&amp;b=2");
+        InstagramPhoto.Info result=info(html);
+        assertTrue(result.advertisedImageFallback);
+        assertTrue(result.publicImageCard);
+        assertFalse(result.photo); // Don't claim an entire carousel from a single public image.
+        assertEquals(IMAGE+"?a=1&b=2",result.image);
+        assertEquals(InstagramRoute.Kind.IMAGE,result.route(-2,false));
+        assertEquals(InstagramRoute.Kind.IMAGE,result.route(-1,false));
+        assertEquals(InstagramRoute.Kind.FORMATS,result.route(-3,false)); // explicit video remains available
+        assertEquals(InstagramRoute.Kind.UNAVAILABLE,result.route(InstagramRoute.ALL_IMAGES,false));
+    }
+    @Test public void imageCardDoesNotReplaceAnAdvertisedVideoOrConflictingPost()throws Exception{
+        String card="<link rel='canonical' href='"+POST+"'>"+meta("og:type","article")+meta("twitter:card","summary_large_image")+meta("og:image",IMAGE);
+        InstagramPhoto.Info conflict=info(card+meta("og:url","https://www.instagram.com/author/p/Other/"));
+        assertFalse(conflict.publicImageCard);
+        InstagramPhoto.Info video=info(card+meta("og:url","https://www.instagram.com/author/p/Example_1/")+meta("og:video",VIDEO));
+        assertFalse(video.publicImageCard);
+        assertEquals(InstagramRoute.Kind.VIDEO,video.route(-2,false));
+    }
+    @Test public void sharedProfileLinkNormalizesWithoutLosingImageIndex()throws Exception{
+        assertEquals(POST+"?img_index=2",SharedLinks.canonical("https://www.instagram.com/public.author/p/Example_1/?img_index=2&jplx=tracking"));
+    }
 }
