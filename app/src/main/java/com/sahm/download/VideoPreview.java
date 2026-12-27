@@ -14,11 +14,20 @@ final class VideoPreview {
     final ArrayList<Choice> choices;
     static final class Choice {
         final int height; final boolean audio; final long bytes; final String label;
-        Choice(int h,boolean a,long b){height=h;audio=a;bytes=b;label=h==InstagramRoute.ALL_IMAGES?"كل الصور المتاحة":h==FormatPolicy.AUTO_VIDEO?"فيديو — جودة تلقائية":h==-2?"تلقائي — صورة أو فيديو":h==-1?"صورة المنشور المتاحة":a?"صوت MP3" : "فيديو MP4 — "+h+"p (مفضّلة)";}
+        Choice(int h,boolean a,long b){height=h;audio=a;bytes=b;label=h==InstagramRoute.ALL_IMAGES?"كل صور الكاروسيل":h==FormatPolicy.AUTO_VIDEO?"فيديو — جودة تلقائية":h==-2?"تلقائي — صورة / كاروسيل / فيديو":h==-1?"صورة واحدة":a?"صوت MP3" : "فيديو MP4 — "+h+"p (مفضّلة)";}
         String display(){return label+(bytes>0?String.format(Locale.US,"  ·  ~%.1f MB",bytes/1048576.0):"");}
     }
     VideoPreview(String t,String a,String d,Bitmap b,ArrayList<Choice> ch){title=t;author=a;duration=d;thumbnail=b;choices=ch;}
-    static VideoPreview fromPhoto(InstagramPhoto.Info info){ArrayList<Choice> ch=new ArrayList<>();ch.add(new Choice(-1,false,0));if(info.photo&&info.images.size()>1)ch.add(new Choice(InstagramRoute.ALL_IMAGES,false,0));if(!info.photo)ch.add(new Choice(FormatPolicy.AUTO_VIDEO,false,0));return new VideoPreview(info.title,!info.photo?"Instagram • الصورة العامة المتاحة":info.images.size()>1?"Instagram • "+info.images.size()+" صور متاحة":"Instagram • صورة","",thumbnail(info.image),ch);}
+    static VideoPreview fromPhoto(InstagramPhoto.Info info){
+        ArrayList<Choice> ch=new ArrayList<>();
+        if(info.image!=null)ch.add(new Choice(-1,false,0));
+        if(info.carousel&&!info.images.isEmpty())ch.add(new Choice(InstagramRoute.ALL_IMAGES,false,0));
+        if(!info.photo||info.videoCount>0)ch.add(new Choice(FormatPolicy.AUTO_VIDEO,false,0));
+        String meta=info.carousel?"Instagram • كاروسيل • "+info.images.size()+" صور"+(info.videoCount>0?" • "+info.videoCount+" فيديو":""):
+            info.photo?"Instagram • صورة واحدة":"Instagram • الصورة العامة المتاحة";
+        String thumb=info.image!=null?info.image:info.images.isEmpty()?null:info.images.get(0);
+        return new VideoPreview(info.title,meta,"",thumbnail(thumb),ch);
+    }
     static VideoPreview fromPublicVideo(InstagramPhoto.Info info){ArrayList<Choice> ch=new ArrayList<>();ch.add(new Choice(-2,false,0));return new VideoPreview(info.title,"Instagram • فيديو","",thumbnail(info.image),ch);}
     private static long bytes(JSONObject f){return Math.max(0,f.optLong("filesize",f.optLong("filesize_approx",0)));}
     private static boolean present(JSONObject f,String key){String v=f.optString(key,"");return !v.isEmpty()&&!"none".equals(v)&&!"null".equals(v);}

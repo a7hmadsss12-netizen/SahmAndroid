@@ -16,7 +16,7 @@ final class InstagramPhoto {
     private static final Pattern LINK=Pattern.compile("<link\\s+[^>]+>",Pattern.CASE_INSENSITIVE);
     private static final Pattern JSON_LD=Pattern.compile("<script\\b(?=[^>]*type\\s*=\\s*(?:\"application/ld\\+json\"|'application/ld\\+json'))[^>]*>(.*?)</script\\s*>",Pattern.CASE_INSENSITIVE|Pattern.DOTALL);
     /** Decode HTML attribute entities without converting a URL into rendered markup. */
-    private static String decodeAttribute(String raw){
+    static String decodeAttribute(String raw){
         Matcher entities=ENTITY.matcher(raw);StringBuffer result=new StringBuffer();
         while(entities.find()){
             String token=entities.group(1),replacement;
@@ -108,13 +108,17 @@ final class InstagramPhoto {
         }
         throw new IOException("Connection failed");
     }
-    private static HttpURLConnection connect(String address,boolean photo)throws Exception{
+    private static HttpURLConnection connect(String address,boolean photo)throws Exception{return connect(address,photo,null);}
+    private static HttpURLConnection connect(String address,boolean photo,String embedPath)throws Exception{
         URL u=new URL(address);
         for(int redirects=0;redirects<=3;redirects++){
             String h=u.getHost().toLowerCase(Locale.ROOT);
             boolean ok=photo?(h.endsWith(".cdninstagram.com")||h.endsWith(".fbcdn.net")):(h.equals("instagram.com")||h.endsWith(".instagram.com"));
             if(!ok||!"https".equals(u.getProtocol())||u.getUserInfo()!=null||(u.getPort()!=-1&&u.getPort()!=443))throw new IOException("رابط الصورة غير مدعوم");
-            if(!photo){
+            if(embedPath!=null){
+                if(!h.equals("www.instagram.com")&&!h.equals("instagram.com"))throw new IOException("رابط تضمين غير مدعوم");
+                if(!embedPath.equals(u.getPath()))throw new IOException("رابط تضمين غير متاح");
+            }else if(!photo){
                 String path=u.getPath().toLowerCase(Locale.ROOT);
                 if(path.startsWith("/accounts/")||path.startsWith("/challenge/")||path.startsWith("/checkpoint/"))throw new IOException("login required");
                 if(InstagramPublicPolicy.canonicalMediaPath(u.toString())==null&&!path.startsWith("/share/"))throw new IOException("رابط المنشور غير مدعوم");
@@ -136,30 +140,70 @@ final class InstagramPhoto {
     }
     static final class Info {
         final String image,title,videoUrl;
-        final boolean photo,videoAdvertised,advertisedImageFallback,publicImageCard;
+        final boolean photo,videoAdvertised,advertisedImageFallback,publicImageCard,identifiedPost,carousel;
+        final int requestedIndex,itemCount,videoCount;
         final List<String> images;
-        Info(String i,String t,boolean p,String v,boolean advertised,List<String> candidates,boolean fallback,boolean card){image=i;title=t;photo=p;videoUrl=v;videoAdvertised=advertised;images=PublicImageSelection.album(candidates);advertisedImageFallback=fallback;publicImageCard=card;}
+        Info(String i,String t,boolean p,String v,boolean advertised,List<String> candidates,boolean fallback,boolean card,
+             boolean identified,boolean carousel,int requested,int count,int videos){
+            image=i;title=t;photo=p;videoUrl=v;videoAdvertised=advertised;images=PublicImageSelection.album(candidates);
+            advertisedImageFallback=fallback;publicImageCard=card;identifiedPost=identified;this.carousel=carousel;
+            requestedIndex=requested;itemCount=count;videoCount=videos;
+        }
         InstagramRoute.Kind route(int height,boolean audio){
-            if(height==InstagramRoute.ALL_IMAGES)return InstagramRoute.albumRoute(audio,photo,images.size());
-            // The public article explicitly advertises a large image card, and no
-            // video. In auto mode save that advertised image, not a video format.
-            // Explicit video choices still use the video extractor.
+            if(carousel){
+                if(height==InstagramRoute.ALL_IMAGES)return !audio&&!images.isEmpty()?InstagramRoute.Kind.ALBUM:InstagramRoute.Kind.UNAVAILABLE;
+                if(height==-2&&!audio&&requestedIndex==1&&!images.isEmpty())return InstagramRoute.Kind.ALBUM;
+                if(height==-1&&!audio)return image!=null?InstagramRoute.Kind.IMAGE:InstagramRoute.Kind.UNAVAILABLE;
+                if(height==-2&&!audio&&image!=null)return InstagramRoute.Kind.IMAGE;
+                return videoAdvertised?InstagramRoute.Kind.FORMATS:InstagramRoute.Kind.UNAVAILABLE;
+            }
+            if(height==InstagramRoute.ALL_IMAGES)return InstagramRoute.Kind.UNAVAILABLE;
             if(height==-2&&!audio&&publicImageCard)return InstagramRoute.Kind.IMAGE;
             return InstagramRoute.select(height,audio,photo,image!=null,videoUrl!=null,videoAdvertised);
         }
         boolean canFallback(int height,boolean audio,Throwable error,String detail){
-            return height==-2&&!audio&&advertisedImageFallback&&InstagramPublicPolicy.formatUnavailable(error,detail);
+            return height==-2&&!audio&&advertisedImageFallback&&!InstagramEmbed.cropped(image)&&InstagramPublicPolicy.formatUnavailable(error,detail);
         }
+    }
+    private static String readHtml(HttpURLConnection c)throws Exception{
+        try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] b=new byte[8192];int n;
+            while((n=in.read(b))!=-1){if(out.size()+n>2_000_000)throw new IOException("بيانات المنشور كبيرة جداً");out.write(b,0,n);}
+            return out.toString("UTF-8");
+        }finally{c.disconnect();}
     }
     static Info inspect(String post)throws Exception{
         HttpURLConnection c=connect(post,false);
-        String html,resolved=c.getURL().toString();
-        try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
-            byte[] b=new byte[8192];int n;
-            while((n=in.read(b))!=-1){if(out.size()+n>2_000_000)break;out.write(b,0,n);}
-            html=out.toString("UTF-8");
-        }finally{c.disconnect();}
+        String resolved=c.getURL().toString(),html=readHtml(c);
+        String path=InstagramPublicPolicy.canonicalMediaPath(resolved);
+        // Examine the accessible normal public page first. Never use an embed to work
+        // around login walls, denied requests, or conflicting post identities.
+        if(path!=null&&path.startsWith("/p/")){
+            String canonical="https://www.instagram.com"+path;
+            Info first=parsePublicHtml(canonical,resolved,html);
+            if(first.identifiedPost){
+                String embedHtml=null;
+                String embedPath=path+"embed/";
+                try{embedHtml=readHtml(connect("https://www.instagram.com"+embedPath,false,embedPath));}
+                catch(IOException unavailable){/* The normal page may independently advertise full images. */}
+                if(embedHtml!=null){
+                    InstagramEmbed.Media media=InstagramEmbed.parse(canonical,embedHtml);
+                    if(media!=null)return mergeEmbed(first,post,media);
+                }
+                // OG/Twitter cards are often square crops. If the full image or album
+                // was not independently published, do not silently substitute the card.
+                if(!first.videoAdvertised&&(!first.photo||first.images.stream().anyMatch(InstagramEmbed::cropped)))
+                    throw new IOException("الصورة الكاملة أو صور الكاروسيل غير متاحة من البيانات العامة للمنشور");
+            }
+        }
         return parsePublicHtml(post,resolved,html);
+    }
+    static Info mergeEmbed(Info base,String post,InstagramEmbed.Media media)throws IOException{
+        int requested=PublicImageSelection.fromPost(post);
+        if(requested>media.slots.size())throw new IOException("الصورة المحددة غير موجودة في المنشور");
+        String selected=media.selected(requested);
+        return new Info(selected,base.title,!media.images.isEmpty(),base.videoUrl,media.videos>0,media.images,false,false,
+            true,media.carousel,requested,media.slots.size(),media.videos);
     }
     static Info parsePublicHtml(String post,String resolved,String html)throws IOException{
         String title="منشور إنستغرام",kind="",videoType="",secureImage=null,twitterImage=null,twitterCard="",advertisedPost=null,canonicalPost=null;
@@ -225,13 +269,15 @@ final class InstagramPhoto {
         if(requested>1&&!photo)throw new IOException("الصورة المحددة غير متاحة من البيانات العامة للمنشور");
         boolean fallback=InstagramPublicPolicy.allowAdvertisedImage(resolved,advertisedPost,canonicalPost,videoAdvertised,image!=null,requested);
         boolean publicImageCard=fallback&&kind.equals("article")&&twitterCard.equals("summary_large_image");
-        return new Info(image,title,photo,videoUrl,videoAdvertised,publicImages,fallback,publicImageCard);
+        boolean identified=InstagramPublicPolicy.identifiedPhotoPost(resolved,advertisedPost,canonicalPost);
+        int count=PublicImageSelection.album(publicImages).size();
+        return new Info(image,title,photo,videoUrl,videoAdvertised,publicImages,fallback,publicImageCard,identified,photo&&count>1,requested,count,0);
     }
     private static boolean isVideoPath(String address){
         String path=InstagramPublicPolicy.canonicalMediaPath(address);
         return path!=null&&(path.startsWith("/reel/")||path.startsWith("/tv/"));
     }
-    private static boolean publicMediaUrl(String address){
+    static boolean publicMediaUrl(String address){
         try{
             URL u=new URL(address);String h=u.getHost().toLowerCase(Locale.ROOT);
             return "https".equals(u.getProtocol())&&u.getUserInfo()==null&&(u.getPort()==-1||u.getPort()==443)
@@ -264,12 +310,12 @@ final class InstagramPhoto {
         final int count=info.images.size();
         for(int i=0;i<count;i++){
             final int index=i;
-            downloadImageUrl(info.images.get(i),dir,prefix+"-"+(i+1),stopped,n->progress.accept(Math.min(99,(index*100+Math.max(0,n))/count)));
+            downloadImageUrl(info.images.get(i),dir,prefix+"-"+String.format(Locale.ROOT,"%02d",i+1),stopped,n->progress.accept(Math.min(99,(index*100+Math.max(0,n))/count)));
             progress.accept(Math.min(99,(i+1)*100/count));
         }
     }
     private static File downloadImageUrl(String image,File dir,String name,java.util.function.BooleanSupplier stopped,java.util.function.IntConsumer progress)throws Exception{
-        if(!publicMediaUrl(image))throw new IOException("لا توجد صورة عامة متاحة من المنشور");
+        if(!publicMediaUrl(image)||InstagramEmbed.cropped(image))throw new IOException("الصورة الكاملة غير متاحة من المنشور");
         if(stopped.getAsBoolean())throw new IOException("Cancelled");
         HttpURLConnection c=connect(image,true);
         File file=null;boolean complete=false;
