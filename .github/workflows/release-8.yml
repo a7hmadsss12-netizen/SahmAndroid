@@ -18,11 +18,13 @@ jobs:
     env:
       GH_REPO: ${{ github.repository }}
       VERSION: '8.0.0'
-      TARGET: 'f3f37057760d280f0961fbf837fdcd9642264d1b'
+      SOURCE: 'f3f37057760d280f0961fbf837fdcd9642264d1b'
+      TARGET: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Check original build and release status
         id: check
         env:
@@ -30,7 +32,8 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view v8.0.0 >/dev/null 2>&1; then exit 0; fi
-          test "$(gh run view 52751327366 --json headSha,conclusion --jq '.headSha + ":" + .conclusion')" = "$TARGET:success"
+          test "$(gh run view 52751327366 --json headSha,conclusion --jq '.headSha + ":" + .conclusion')" = "$SOURCE:success"
+          git diff --exit-code "$SOURCE" "$TARGET" -- app build.gradle settings.gradle gradle.properties checks
           echo 'new=true' >> "$GITHUB_OUTPUT"
       - name: Retrieve the exact Android release build
         if: steps.check.outputs.new == 'true'
