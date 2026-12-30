@@ -85,3 +85,65 @@ jobs:
           path: app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
 
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/build-sahm' && github.event_name != 'pull_request' && needs.build.outputs.version != '8.0.0'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: sahm-official-releases
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: read
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      GH_REPO: ${{ github.repository }}
+      TARGET: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Only publish a new, higher version
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          current="$(gh release view --json tagName --jq .tagName)"
+          if [[ "$(printf '%s\n' "$VERSION" "${current#v}" | sort -V | tail -1)" = "$VERSION" && "$current" != "v$VERSION" ]]; then
+            if gh release view "v$VERSION" >/dev/null 2>&1; then exit 0; fi
+            echo 'new=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.check.outputs.new == 'true'
+        with:
+          name: Sahm-Unsigned-Release
+          path: staged
+      - name: Sign the arm64 release with the fixed Sahm certificate
+        if: steps.check.outputs.new == 'true'
+        env:
+          SAHM_KEYSTORE_B64: ${{ secrets.SAHM_KEYSTORE_B64 }}
+          SAHM_KEYSTORE_PASSWORD: ${{ secrets.SAHM_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$SAHM_KEYSTORE_B64" || -z "$SAHM_KEYSTORE_PASSWORD" ]]; then
+            echo "::error::Configure the two Sahm release secrets before publishing. The previous release remains available."
+            exit 1
+          fi
+          umask 077
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$SAHM_KEYSTORE_B64" | base64 --decode > "$key"
+          unset SAHM_KEYSTORE_B64
+          signer="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)"
+          "$signer" sign --ks "$key" --ks-type PKCS12 --ks-key-alias sahm \
+            --ks-pass env:SAHM_KEYSTORE_PASSWORD \
+            --v4-signing-enabled false --out Sahm.apk staged/app-release-unsigned.apk
+      - name: Verify APK identity, version, alignment and pinned certificate
+        if: steps.check.outputs.new == 'true'
+        run: bash release/verify.sh
+      - name: Publish the versioned APK and checksum
+        if: steps.check.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash release/publish.sh
