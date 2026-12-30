@@ -18,6 +18,8 @@ final class InstagramEmbed {
         final boolean carousel;
         final List<String> slots,images;
         final int videos;
+        final Map<Integer,String> clips=new HashMap<>(),covers=new HashMap<>(),ids=new HashMap<>();
+        String owner="",caption="";
         Media(boolean carousel,List<String> slots,int videos){
             this.carousel=carousel;this.slots=Collections.unmodifiableList(new ArrayList<>(slots));
             this.images=PublicImageSelection.album(slots);this.videos=videos;
@@ -107,15 +109,26 @@ final class InstagramEmbed {
                 JSONArray edges=children==null?null:children.optJSONArray("edges");
                 if(edges==null||edges.length()<2||edges.length()>PublicImageSelection.MAX_IMAGES)continue;
                 ArrayList<String> slots=new ArrayList<>();int videos=0;
+                Map<Integer,String> clips=new HashMap<>(),covers=new HashMap<>(),ids=new HashMap<>();
                 for(int i=0;i<edges.length();i++){
                     JSONObject edge=edges.optJSONObject(i),node=edge==null?null:edge.optJSONObject("node");
                     if(node==null||!(node.opt("is_video") instanceof Boolean))throw new IOException("لم تتوفر بيانات جميع عناصر الكاروسيل");
-                    if(node.optBoolean("is_video")){slots.add(null);videos++;continue;}
+                    if(node.optBoolean("is_video")){
+                        String clip=node.optString("video_url","");
+                        if(InstagramPhoto.publicMediaUrl(clip))clips.put(i,clip);
+                        String poster=bestResource(node);if(poster!=null)covers.put(i,poster);
+                        String id=node.optString("shortcode","");if(id.matches("[a-zA-Z0-9_-]+"))ids.put(i,id);
+                        slots.add(null);videos++;continue;
+                    }
                     String image=bestResource(node);
                     if(image==null)throw new IOException("لم تتوفر الصورة الكاملة لكل عناصر الكاروسيل");
                     slots.add(image);
                 }
-                return new Media(true,slots,videos);
+                Media result=new Media(true,slots,videos);result.clips.putAll(clips);result.covers.putAll(covers);result.ids.putAll(ids);
+                JSONObject author=root.optJSONObject("owner");if(author!=null)result.owner=author.optString("username","");
+                JSONObject captions=root.optJSONObject("edge_media_to_caption");
+                if(captions!=null)try{result.caption=captions.getJSONArray("edges").getJSONObject(0).getJSONObject("node").getString("text");}catch(JSONException ignored){}
+                return result;
             }catch(JSONException ignored){}
         }
         // A verified sidecar must not be presented or saved as one cover image.

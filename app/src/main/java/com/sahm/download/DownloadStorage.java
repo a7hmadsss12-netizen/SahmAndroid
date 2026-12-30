@@ -54,12 +54,12 @@ final class DownloadStorage {
         if(stopped.getAsBoolean())throw new IOException("Cancelled");
         if(name==null||name.isEmpty()||mime==null||mime.isEmpty())throw new IOException("نوع الملف غير مدعوم");
         if(location.isCustom())return saveDocument(context,location,name,mime,in,expected,limit,stopped,progress);
-        return saveDefault(context,name,mime,in,expected,limit,stopped,progress);
+        return saveDefault(context,location,name,mime,in,expected,limit,stopped,progress);
     }
-    private static Uri saveDefault(Context context,String name,String mime,InputStream in,long expected,long limit,BooleanSupplier stopped,LongConsumer progress)throws IOException{
+    private static Uri saveDefault(Context context,DownloadLocation location,String name,String mime,InputStream in,long expected,long limit,BooleanSupplier stopped,LongConsumer progress)throws IOException{
         ContentResolver resolver=context.getContentResolver();ContentValues values=new ContentValues();
         values.put(MediaStore.Downloads.DISPLAY_NAME,name);values.put(MediaStore.Downloads.MIME_TYPE,mime);
-        values.put(MediaStore.Downloads.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/Sahm");values.put(MediaStore.Downloads.IS_PENDING,1);
+        values.put(MediaStore.Downloads.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/Sahm"+location.relative);values.put(MediaStore.Downloads.IS_PENDING,1);
         Uri uri=resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
         if(uri==null)throw new IOException("تعذر حفظ الملف");
         boolean complete=false;
@@ -99,12 +99,12 @@ final class DownloadStorage {
     static ArrayList<Entry> list(Context context){
         ArrayList<Entry> result=new ArrayList<>();
         ContentResolver resolver=context.getContentResolver();
-        String[] cols={MediaStore.Downloads._ID,MediaStore.Downloads.DISPLAY_NAME,MediaStore.Downloads.MIME_TYPE,MediaStore.Downloads.SIZE,MediaStore.Downloads.DATE_ADDED};
-        try(Cursor c=resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,cols,MediaStore.Downloads.RELATIVE_PATH+"=? AND "+MediaStore.Downloads.IS_PENDING+"=0",new String[]{Environment.DIRECTORY_DOWNLOADS+"/Sahm/"},null)){
+        String[] cols={MediaStore.Downloads._ID,MediaStore.Downloads.DISPLAY_NAME,MediaStore.Downloads.MIME_TYPE,MediaStore.Downloads.SIZE,MediaStore.Downloads.DATE_ADDED,MediaStore.Downloads.RELATIVE_PATH};
+        try(Cursor c=resolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,cols,MediaStore.Downloads.RELATIVE_PATH+" LIKE ? AND "+MediaStore.Downloads.IS_PENDING+"=0",new String[]{Environment.DIRECTORY_DOWNLOADS+"/Sahm/%"},null)){
             if(c!=null)while(c.moveToNext()){
                 String name=c.getString(1),mime=c.getString(2);if(name==null||mime==null)continue;
                 Uri uri=ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI,c.getLong(0));
-                result.add(new Entry(uri,name,mime,Math.max(0,c.getLong(3)),c.getLong(4)*1000,DownloadLocation.DEFAULT_LABEL,false));
+                result.add(new Entry(uri,name,mime,Math.max(0,c.getLong(3)),c.getLong(4)*1000,c.getString(5),false));
             }
         }catch(Exception ignored){}
         try(Cursor c=catalog(context).getReadableDatabase().query("saved",null,null,null,null,null,"created DESC")){

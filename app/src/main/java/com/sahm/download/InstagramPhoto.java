@@ -143,6 +143,15 @@ final class InstagramPhoto {
         final boolean photo,videoAdvertised,advertisedImageFallback,publicImageCard,identifiedPost,carousel;
         final int requestedIndex,itemCount,videoCount;
         final List<String> images;
+        String caption="",owner="";
+        InstagramEmbed.Media media;
+        boolean isClip(int i){return media!=null&&media.slots.get(i)==null;}
+        String thumbnail(int i){return media==null?images.get(i):isClip(i)?media.covers.get(i):media.slots.get(i);}
+        String slot(int i){return media==null?images.get(i):isClip(i)?media.clips.get(i):media.slots.get(i);}
+        String folder(String url){
+            String path=InstagramPublicPolicy.canonicalMediaPath(url);
+            return (owner.matches("[A-Za-z0-9._]{1,30}")?owner:"Instagram")+"-"+(path==null?Integer.toHexString(url.hashCode()):path.split("/")[2]);
+        }
         Info(String i,String t,boolean p,String v,boolean advertised,List<String> candidates,boolean fallback,boolean card,
              boolean identified,boolean carousel,int requested,int count,int videos){
             image=i;title=t;photo=p;videoUrl=v;videoAdvertised=advertised;images=PublicImageSelection.album(candidates);
@@ -202,11 +211,13 @@ final class InstagramPhoto {
         int requested=PublicImageSelection.fromPost(post);
         if(requested>media.slots.size())throw new IOException("الصورة المحددة غير موجودة في المنشور");
         String selected=media.selected(requested);
-        return new Info(selected,base.title,!media.images.isEmpty(),base.videoUrl,media.videos>0,media.images,false,false,
+        Info result=new Info(selected,base.title,!media.images.isEmpty(),base.videoUrl,media.videos>0,media.images,false,false,
             true,media.carousel,requested,media.slots.size(),media.videos);
+        result.media=media;result.caption=media.caption.isEmpty()?base.caption:media.caption;
+        result.owner=media.owner.isEmpty()?base.owner:media.owner;return result;
     }
     static Info parsePublicHtml(String post,String resolved,String html)throws IOException{
-        String title="منشور إنستغرام",kind="",videoType="",secureImage=null,twitterImage=null,twitterCard="",advertisedPost=null,canonicalPost=null;
+        String description="",title="منشور إنستغرام",kind="",videoType="",secureImage=null,twitterImage=null,twitterCard="",advertisedPost=null,canonicalPost=null;
         ArrayList<String> publicImages=new ArrayList<>(),videoUrls=new ArrayList<>();
         boolean video=false;
         Matcher tags=META.matcher(html);
@@ -223,6 +234,7 @@ final class InstagramPhoto {
             if(key.equals("og:image")&&publicMediaUrl(value))publicImages.add(value);
             else if(key.equals("og:image:secure_url")&&secureImage==null&&publicMediaUrl(value))secureImage=value;
             else if(key.equals("og:title"))title=value;
+            else if(key.equals("og:description"))description=value;
             else if(key.equals("og:url"))advertisedPost=value;
             else if(key.equals("og:type"))kind=value.toLowerCase(Locale.ROOT);
             else if(key.equals("twitter:card"))twitterCard=value.toLowerCase(Locale.ROOT);
@@ -271,7 +283,14 @@ final class InstagramPhoto {
         boolean publicImageCard=fallback&&kind.equals("article")&&twitterCard.equals("summary_large_image");
         boolean identified=InstagramPublicPolicy.identifiedPhotoPost(resolved,advertisedPost,canonicalPost);
         int count=PublicImageSelection.album(publicImages).size();
-        return new Info(image,title,photo,videoUrl,videoAdvertised,publicImages,fallback,publicImageCard,identified,photo&&count>1,requested,count,0);
+        Info result=new Info(image,title,photo,videoUrl,videoAdvertised,publicImages,fallback,publicImageCard,identified,photo&&count>1,requested,count,0);
+        int quote=description.indexOf('"'),last=description.lastIndexOf('"');
+        result.caption=quote>=0&&last>quote?description.substring(quote+1,last):description;
+        if(identified&&advertisedPost!=null)try{
+            String[] parts=new URL(advertisedPost).getPath().split("/");
+            if(parts.length==4&&parts[2].equals("p"))result.owner=parts[1];
+        }catch(Exception ignored){}
+        return result;
     }
     private static boolean isVideoPath(String address){
         String path=InstagramPublicPolicy.canonicalMediaPath(address);
@@ -286,10 +305,13 @@ final class InstagramPhoto {
     }
     /** Only a public MP4 explicitly offered by the post metadata; no authentication or private requests. */
     static File downloadPublicVideo(Info info,File dir,java.util.function.BooleanSupplier stopped,java.util.function.IntConsumer progress)throws Exception{
-        if(info.videoUrl==null)throw new IOException("لا يوجد فيديو عام متاح");
+        return video(info.videoUrl,dir,"Instagram-"+System.currentTimeMillis(),stopped,progress);
+    }
+    static File video(String clip,File dir,String name,java.util.function.BooleanSupplier stopped,java.util.function.IntConsumer progress)throws Exception{
+        if(!publicMediaUrl(clip))throw new IOException("لا يوجد فيديو عام متاح");
         if(stopped.getAsBoolean())throw new IOException("Cancelled");
-        HttpURLConnection c=connect(info.videoUrl,true);
-        File file=new File(dir,"Instagram-"+System.currentTimeMillis()+".mp4");
+        HttpURLConnection c=connect(clip,true);
+        File file=new File(dir,name+".mp4");
         boolean complete=false;
         try{
             String mime=c.getContentType();
@@ -314,7 +336,7 @@ final class InstagramPhoto {
             progress.accept(Math.min(99,(i+1)*100/count));
         }
     }
-    private static File downloadImageUrl(String image,File dir,String name,java.util.function.BooleanSupplier stopped,java.util.function.IntConsumer progress)throws Exception{
+    static File downloadImageUrl(String image,File dir,String name,java.util.function.BooleanSupplier stopped,java.util.function.IntConsumer progress)throws Exception{
         if(!publicMediaUrl(image)||InstagramEmbed.cropped(image))throw new IOException("الصورة الكاملة غير متاحة من المنشور");
         if(stopped.getAsBoolean())throw new IOException("Cancelled");
         HttpURLConnection c=connect(image,true);

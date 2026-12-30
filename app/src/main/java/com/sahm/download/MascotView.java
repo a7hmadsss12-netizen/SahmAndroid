@@ -13,8 +13,8 @@ public final class MascotView extends View {
     private int current=IDLE, previous=IDLE, progress=0;
     private boolean motion=true;
     private long changed=SystemClock.uptimeMillis();
-    private final float density;
-    public MascotView(Context context){super(context);density=getResources().getDisplayMetrics().density;
+    private final float density;private final boolean light;
+    public MascotView(Context context){super(context);light=context.getSharedPreferences("sahm",0).getBoolean("light",false);density=getResources().getDisplayMetrics().density;
         int[] ids={R.drawable.mascot_idle,R.drawable.mascot_phone,R.drawable.mascot_work,R.drawable.mascot_success,R.drawable.mascot_error};
         for(int i=0;i<ids.length;i++)poses[i]=BitmapFactory.decodeResource(getResources(),ids[i]);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -28,7 +28,7 @@ public final class MascotView extends View {
     @Override protected void onDraw(Canvas canvas){super.onDraw(canvas);float w=getWidth(),h=getHeight();if(w<=0||h<=0)return;
         double t=motion?SystemClock.uptimeMillis()/1000.0:0;float mix=motion?Math.min(1f,(SystemClock.uptimeMillis()-changed)/320f):1f;
         int glow=current==ERROR||current==WORKING?0xff8092eb:0xffb8ff18;
-        brush.setShader(new RadialGradient(w*.52f,h*.60f,Math.max(w,h)*.62f,new int[]{(glow&0x00ffffff)|0x26000000,0xff14191e,0xff0d1015},null,Shader.TileMode.CLAMP));
+        brush.setShader(new RadialGradient(w*.52f,h*.60f,Math.max(w,h)*.62f,new int[]{(glow&0x00ffffff)|0x26000000,light?0xfff7fcf8:0xff14191e,light?0xfff0f4f3:0xff0d1015},null,Shader.TileMode.CLAMP));
         canvas.drawRoundRect(0,0,w,h,16*density,16*density,brush);brush.setShader(null);
         float offset=motion?(float)Math.sin(t*(current==WORKING?3.5:2.1))*3*density:0;
         float inset=9*density;canvas.save();canvas.clipRect(inset,inset,w-inset,h-inset);

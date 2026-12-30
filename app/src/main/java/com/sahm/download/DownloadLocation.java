@@ -14,7 +14,31 @@ final class DownloadLocation {
     static final int ACCESS=Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
     final Uri tree;
     final String label;
-    private DownloadLocation(Uri tree,String label){this.tree=tree;this.label=label;}
+    private final Uri child;
+    final String relative;
+    private DownloadLocation(Uri tree,String label){this(tree,label,null,"");}
+    private DownloadLocation(Uri tree,String label,Uri child,String relative){this.tree=tree;this.label=label;this.child=child;this.relative=relative;}
+    static DownloadLocation platform(Context c,String key){
+        SharedPreferences prefs=c.getSharedPreferences(PREFS,0);String tree=prefs.getString(TREE+key,null);
+        return tree==null?current(c):new DownloadLocation(Uri.parse(tree),prefs.getString(LABEL+key,key));
+    }
+    static boolean overridden(Context c,String key){return c.getSharedPreferences(PREFS,0).contains(TREE+key);}
+    static void inherit(Context c,String key){if(!key.isEmpty())c.getSharedPreferences(PREFS,0).edit().remove(TREE+key).remove(LABEL+key).apply();}
+    synchronized DownloadLocation album(Context c,String name)throws IOException{
+        if(!name.matches("[A-Za-z0-9._-]{1,100}")||name.startsWith("."))name="Album-"+Integer.toHexString(name.hashCode());
+        if(!isCustom())return new DownloadLocation(null,label+"/"+name,null,"/"+name);
+        requireWritable(c);
+        ContentResolver resolver=c.getContentResolver();Uri dir=directory();
+        Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,DocumentsContract.getDocumentId(dir)),found=null;
+        try(Cursor rows=resolver.query(children,new String[]{Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME,Document.COLUMN_MIME_TYPE},null,null,null)){
+            if(rows!=null)while(rows.moveToNext())if(name.equals(rows.getString(1))&&Document.MIME_TYPE_DIR.equals(rows.getString(2))){
+                found=DocumentsContract.buildDocumentUriUsingTree(tree,rows.getString(0));break;
+            }
+        }
+        if(found==null)found=DocumentsContract.createDocument(resolver,dir,Document.MIME_TYPE_DIR,name);
+        if(found==null)throw new IOException("تعذر إنشاء مجلد الكاروسيل");
+        validateDirectory(c,found);return new DownloadLocation(tree,label+"/"+name,found,"");
+    }
     static final class AccessException extends IOException {
         AccessException(){super("تعذر الوصول إلى مجلد الحفظ المحدد. أعد اختياره من الإعدادات.");}
         AccessException(Throwable cause){this();initCause(cause);}
@@ -33,7 +57,7 @@ final class DownloadLocation {
         return intent;
     }
     boolean isCustom(){return tree!=null;}
-    Uri directory(){return DocumentsContract.buildDocumentUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree));}
+    Uri directory(){return child!=null?child:DocumentsContract.buildDocumentUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree));}
     private static int permissionFlags(Context context,Uri tree){
         int flags=0;
         for(UriPermission p:context.getContentResolver().getPersistedUriPermissions()){
@@ -73,7 +97,8 @@ final class DownloadLocation {
         }
         return name;
     }
-    static void select(Context context,Uri tree,int grantedFlags)throws IOException{
+    static void select(Context context,Uri tree,int grantedFlags)throws IOException{select(context,tree,grantedFlags,"");}
+    static void select(Context context,Uri tree,int grantedFlags,String platform)throws IOException{
         if(tree==null||!"content".equals(tree.getScheme())||!DocumentsContract.isTreeUri(tree)||(grantedFlags&ACCESS)!=ACCESS)throw new AccessException();
         ContentResolver resolver=context.getContentResolver();
         int oldFlags=permissionFlags(context,tree);
@@ -82,7 +107,7 @@ final class DownloadLocation {
             if(!hasAccess(context,tree,true))throw new AccessException();
             DownloadLocation candidate=new DownloadLocation(tree,"");
             String name=validateDirectory(context,candidate.directory());
-            if(!context.getSharedPreferences(PREFS,Context.MODE_PRIVATE).edit().putString(TREE,tree.toString()).putString(LABEL,label(tree,name)).commit())
+            if(!context.getSharedPreferences(PREFS,Context.MODE_PRIVATE).edit().putString(TREE+platform,tree.toString()).putString(LABEL+platform,label(tree,name)).commit())
                 throw new IOException("تعذر حفظ إعدادات مجلد التنزيلات");
         }catch(Exception e){
             int acquired=permissionFlags(context,tree)&~oldFlags;

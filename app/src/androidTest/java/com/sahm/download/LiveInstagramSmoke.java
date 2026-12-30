@@ -43,7 +43,7 @@ public class LiveInstagramSmoke {
             if(cursor!=null)while(cursor.moveToNext()){
                 String path=cursor.getString(1);
                 String mime=cursor.getString(3);
-                if(cursor.getLong(0)>0&&path!=null&&path.endsWith("/Sahm/")&&cursor.getInt(2)==0&&mime!=null&&mime.startsWith("image/")){
+                if(cursor.getLong(0)>0&&path!=null&&path.contains("/Sahm/")&&cursor.getInt(2)==0&&mime!=null&&mime.startsWith("image/")){
                     android.net.Uri uri=android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI,cursor.getLong(4));
                     try(java.io.InputStream in=context.getContentResolver().openInputStream(uri)){
                         android.graphics.BitmapFactory.Options opts=new android.graphics.BitmapFactory.Options();opts.inJustDecodeBounds=true;
@@ -92,11 +92,11 @@ public class LiveInstagramSmoke {
             link.setText(POST);
             assertTrue("Download click did not start",button.performClick());
         });
-        DownloadService.State terminal=null;
+        Jobs terminal=null;
         limit=SystemClock.elapsedRealtime()+180_000;
         while(SystemClock.elapsedRealtime()<limit){
-            DownloadService.State current=DownloadService.snapshot();
-            if(!current.active&&!current.message.isEmpty()){terminal=current;break;}
+            Jobs current=Jobs.list(context).stream().filter(job->job.link.equals(POST)).findFirst().orElse(null);
+            if(current!=null&&(Jobs.DONE.equals(current.state)||Jobs.ERROR.equals(current.state))){terminal=current;break;}
             SystemClock.sleep(500);
         }
         if(terminal==null){
@@ -105,7 +105,7 @@ public class LiveInstagramSmoke {
         }
         int newFiles=Math.max(0,savedFiles(context)-before);
         boolean success=terminal.progress==100&&newFiles==7;
-        report(instrumentation,"download",success?"PASS":"FAIL",terminal.message,newFiles);
-        assertTrue("Actual download result: "+terminal.message+"; new files: "+newFiles,success);
+        report(instrumentation,"download",success?"PASS":"FAIL",terminal.detail,newFiles);
+        assertTrue("Actual download result: "+terminal.detail+"; new files: "+newFiles,success);
     }
 }
