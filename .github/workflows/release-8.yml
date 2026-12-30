@@ -1,0 +1,71 @@
+name: Publish verified Sahm 8.0.0
+on:
+  push:
+    branches: [build-sahm]
+    paths: ['release/8.0.0.patch', '.github/workflows/release-8.yml', 'release/verify.sh', 'release/publish.sh']
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: sahm-official-releases
+      cancel-in-progress: false
+    env:
+      GH_REPO: ${{ github.repository }}
+      VERSION: '8.0.0'
+      SOURCE: 'f3f37057760d280f0961fbf837fdcd9642264d1b'
+      TARGET: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check original build and release status
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view v8.0.0 >/dev/null 2>&1; then exit 0; fi
+          test "$(gh run view 52751327366 --json headSha,conclusion --jq '.headSha + ":" + .conclusion')" = "$SOURCE:success"
+          git diff --exit-code "$SOURCE" "$TARGET" -- app build.gradle settings.gradle gradle.properties checks
+          echo 'new=true' >> "$GITHUB_OUTPUT"
+      - name: Retrieve the exact Android release build
+        if: steps.check.outputs.new == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '52751327366'
+          name: Sahm-Unsigned-Release
+          path: ${{ runner.temp }}/sahm
+      - name: Reproduce the offline signed artifact and verify its full digest
+        if: steps.check.outputs.new == 'true'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/sahm"
+          mv app-release-unsigned.apk Sahm.apk
+          echo '9c42fb870b6c695bf49dd7a0f8f17448573a456e0abacaf8a5c96479a00e1a43  Sahm.apk' | sha256sum -c -
+          git apply -p2 --binary "$GITHUB_WORKSPACE/release/8.0.0.patch"
+          echo 'f776454e19bae254bebfaeea0ee3ae8075960da402ea9408fb15974539b5f688  Sahm.apk' | sha256sum -c -
+          mv Sahm.apk "$GITHUB_WORKSPACE/"
+      - name: Verify signed 8.0.0, arm64, package and certificate
+        if: steps.check.outputs.new == 'true'
+        run: bash release/verify.sh
+      - name: Publish release assets
+        if: steps.check.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash release/publish.sh
+      - name: Check the published APK via the public link
+        if: steps.check.outputs.new == 'true'
+        run: |
+          curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --max-time 120 \
+            "https://github.com/$GH_REPO/releases/download/v8.0.0/Sahm.apk" -o "$RUNNER_TEMP/downloaded.apk"
+          cmp Sahm.apk "$RUNNER_TEMP/downloaded.apk"
+          echo "Public release matches the signed binary."
+

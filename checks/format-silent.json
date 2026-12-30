@@ -1,0 +1,10 @@
+{
+  "id": "test-silent-video",
+  "title": "Synthetic silent video fixture",
+  "extractor": "generic",
+  "extractor_key": "Generic",
+  "webpage_url": "https://example.invalid/test",
+  "formats": [
+    {"format_id": "silent-hd", "url": "https://example.invalid/video.mp4", "ext": "mp4", "height": 1080, "width": 1920, "vcodec": "h264", "acodec": "none", "protocol": "https"}
+  ]
+}

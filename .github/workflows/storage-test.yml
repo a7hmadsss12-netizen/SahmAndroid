@@ -1,0 +1,58 @@
+name: Storage destination Android test
+on:
+  workflow_dispatch:
+  push:
+    branches: [build-sahm]
+    paths:
+      - '.github/workflows/storage-test.yml'
+      - 'checks/storage-test.sh'
+      - 'app/src/androidTest/java/com/sahm/download/StorageDestinationTest.java'
+      - 'app/src/main/java/com/sahm/download/DownloadLocation.java'
+      - 'app/src/main/java/com/sahm/download/DownloadStorage.java'
+      - 'app/src/main/java/com/sahm/download/DownloadService.java'
+      - 'app/src/main/java/com/sahm/download/MainActivity.java'
+permissions:
+  contents: read
+jobs:
+  storage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Prepare verified download engine
+        run: |
+          mkdir -p app/src/main/res/raw
+          curl --fail --silent --show-error --location --max-time 90 --retry 2 https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/yt-dlp -o app/src/main/res/raw/sahm_engine
+          echo 'e8665ed64d6b9172773e812f891fb707a0cb1ee8d9ef4fc1acb00cabee4c5256  app/src/main/res/raw/sahm_engine' | sha256sum -c -
+      - name: Build emulator variant and instrumentation
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon -PsingleAbi=x86_64
+      - name: Prepare emulator hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0660", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm-test.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo chown "$USER":"$(id -gn)" /dev/kvm
+      - name: Test selected folder on Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: bash checks/storage-test.sh
+      - name: Upload storage test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sahm-Storage-Test-Report
+          path: storage-test.txt
+          if-no-files-found: warn
