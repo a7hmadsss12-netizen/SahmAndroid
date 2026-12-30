@@ -129,6 +129,21 @@ public class InstagramMetadataTest {
         InstagramPhoto.Info indexed=InstagramPhoto.mergeEmbed(base(),POST+"?img_index=2",media);
         assertNull(indexed.image);assertEquals(InstagramRoute.Kind.FORMATS,indexed.route(-2,false));
     }
+    @Test public void mixedSelectionKeepsVideoUrlAndSlideIndex()throws Exception{
+        String mp4="https://scontent.cdninstagram.com/clip.mp4";
+        org.json.JSONObject clip=new org.json.JSONObject().put("is_video",true).put("display_url",IMAGE).put("video_url",mp4);
+        InstagramEmbed.Media media=InstagramEmbed.parse(POST,sidecar(false,photoNode(FULL),clip,photoNode(IMAGE2)));
+        InstagramPhoto.Info result=InstagramPhoto.mergeEmbed(base(),POST,media);
+        java.util.Set<String> selected=new java.util.HashSet<>(java.util.Arrays.asList("1","2"));
+        assertFalse(TransferWorker.requested(result,0,-2,selected));
+        assertTrue(TransferWorker.requested(result,1,-2,selected));
+        assertTrue(TransferWorker.requested(result,2,-2,selected));
+        assertEquals(mp4,result.slot(1));assertTrue(result.isClip(1));
+        assertFalse(TransferWorker.requested(result,1,InstagramRoute.ALL_IMAGES,java.util.Collections.emptySet()));
+        InstagramPhoto.Info indexed=InstagramPhoto.mergeEmbed(base(),POST+"?img_index=2",media);
+        assertFalse(TransferWorker.requested(indexed,0,-2,java.util.Collections.emptySet()));
+        assertTrue(TransferWorker.requested(indexed,1,-2,java.util.Collections.emptySet()));
+    }
     @Test public void incompleteOrBlockedCarouselIsNotSavedAsSingleCover()throws Exception{
         assertNull(InstagramEmbed.parse(POST,embedRoot("GraphImage","https://www.instagram.com/p/Other/")));
         try{InstagramEmbed.parse(POST,embedRoot("GraphSidecar",POST));fail("cover-only sidecar");}catch(java.io.IOException expected){}

@@ -304,6 +304,13 @@ final class InstagramPhoto {
         }catch(Exception e){return false;}
     }
     /** Only a public MP4 explicitly offered by the post metadata; no authentication or private requests. */
+    interface ByteProgress extends java.util.function.IntConsumer {
+        void bytes(long count,long expected);
+    }
+    private static void sendProgress(java.util.function.IntConsumer progress,long count,long expected){
+        if(progress instanceof ByteProgress) ((ByteProgress)progress).bytes(count,expected);
+        else progress.accept(expected>0?(int)Math.min(99,count*100/expected):-1);
+    }
     static File downloadPublicVideo(Info info,File dir,java.util.function.BooleanSupplier stopped,java.util.function.IntConsumer progress)throws Exception{
         return video(info.videoUrl,dir,"Instagram-"+System.currentTimeMillis(),stopped,progress);
     }
@@ -318,7 +325,7 @@ final class InstagramPhoto {
             if(mime==null||!mime.split(";")[0].trim().equalsIgnoreCase("video/mp4"))throw new IOException("صيغة الفيديو غير متاحة");
             long expected=c.getContentLengthLong(),limit=500_000_000;
             try(InputStream in=c.getInputStream();OutputStream out=new FileOutputStream(file)){
-                TransferIntegrity.copy(in,out,expected,limit,stopped,total->progress.accept(expected>0?(int)Math.min(99,total*100/expected):-1));
+                TransferIntegrity.copy(in,out,expected,limit,stopped,total->sendProgress(progress,total,expected));
             }
             complete=true;return file;
         }finally{c.disconnect();if(!complete)file.delete();}
@@ -349,7 +356,7 @@ final class InstagramPhoto {
             file=new File(dir,name+"."+ext);
             long expected=c.getContentLengthLong();
             try(InputStream in=c.getInputStream();OutputStream out=new FileOutputStream(file)){
-                TransferIntegrity.copy(in,out,expected,25_000_000,stopped,total->progress.accept(expected>0?(int)Math.min(99,total*100/expected):-1));
+                TransferIntegrity.copy(in,out,expected,25_000_000,stopped,total->sendProgress(progress,total,expected));
             }
             complete=true;return file;
         }finally{c.disconnect();if(!complete&&file!=null)file.delete();}

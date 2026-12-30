@@ -45,6 +45,9 @@ final class InstagramPublicPolicy {
     static boolean allowAdvertisedImage(String fetched,String advertised,String canonical,boolean videoAdvertised,boolean imageAvailable,int index){
         return imageAvailable&&!videoAdvertised&&index==1&&identifiedPhotoPost(fetched,advertised,canonical);
     }
+    static boolean stopRequests(Throwable e){
+        return e!=null&&e.getMessage()!=null&&DENIAL.matcher(e.getMessage().toLowerCase(Locale.ROOT)).find();
+    }
     static boolean formatUnavailable(Throwable error,String detail){
         String raw=(error==null||error.getMessage()==null?"":error.getMessage())+" "+(detail==null?"":detail);
         String message=raw.toLowerCase(Locale.ROOT);
